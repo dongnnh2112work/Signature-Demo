@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Emblem } from "@/components/Emblem";
 import { FestiveBackdrop } from "@/components/FestiveBackdrop";
 import { event } from "@/lib/event";
-import { MESSAGE_MAX_LENGTH } from "@/lib/sanitize";
+import { MESSAGE_MAX_LENGTH, clampMessage } from "@/lib/sanitize";
 import { insertSignature } from "@/lib/signatures/client";
 import { signFormAfterSuccess } from "@/lib/sign-flow";
 
@@ -13,6 +13,9 @@ export function SignExperience() {
   const [error, setError] = useState("");
   const [flash, setFlash] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // While a Vietnamese keyboard is composing a letter (Telex/VNI, iOS), cutting
+  // the text would break the accent; cut once the letter is done instead.
+  const composing = useRef(false);
 
   async function confirm() {
     setError("");
@@ -25,7 +28,7 @@ export function SignExperience() {
 
     setSubmitting(true);
     try {
-      await insertSignature(text.slice(0, MESSAGE_MAX_LENGTH));
+      await insertSignature(clampMessage(text));
     } catch {
       setSubmitting(false);
       setError(event.submitError);
@@ -53,13 +56,25 @@ export function SignExperience() {
           <span className="sr-only">{event.signHint}</span>
           <textarea
             value={message}
-            maxLength={MESSAGE_MAX_LENGTH}
+            // No maxLength: the browser would count each combining accent as a
+            // character and stop early. clampMessage cuts at 50 letters instead.
             placeholder={event.signHint}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) =>
+              setMessage(composing.current ? e.target.value : clampMessage(e.target.value))
+            }
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composing.current = false;
+              setMessage(clampMessage(e.currentTarget.value));
+            }}
             className="min-h-[180px] flex-1 resize-none rounded-2xl border border-gold/40 bg-[#0e1c3a]/80 px-4 py-4 text-[15px] leading-7 text-cream outline-none placeholder:text-cream/35 focus:border-gold"
           />
-          <span className="mt-2 text-right text-xs tabular-nums text-cream/45">
-            {message.length}/{MESSAGE_MAX_LENGTH}
+          <span
+            className={`mt-2 text-right text-xs tabular-nums ${message.length >= MESSAGE_MAX_LENGTH ? "text-gold" : "text-cream/45"}`}
+          >
+            {Math.min(message.length, MESSAGE_MAX_LENGTH)}/{MESSAGE_MAX_LENGTH}
           </span>
         </label>
 
