@@ -12,7 +12,7 @@ describe("admin Key Moment safety", () => {
   it("requires a confirm to turn Key Moment on", () => {
     assert.equal(keyMomentPrompt(false), "activate");
     assert.equal(nextKeyMomentState("activate"), true);
-    assert.equal(event.adminKeyMomentConfirm.includes("Key Visual"), true);
+    assert.equal(event.adminKeyMomentConfirm.includes("S-REWARD"), true);
   });
 
   it("requires a reconfirm to turn Key Moment off, with Cancel as the default focus", () => {
