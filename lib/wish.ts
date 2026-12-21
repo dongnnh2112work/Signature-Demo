@@ -1,4 +1,4 @@
-import { escapeXml, unescapeXml } from "@/lib/sanitize";
+import { escapeXml, unescapeXml } from "./sanitize.ts";
 
 function splitPair(value: string) {
   const dashed = value.split(/\s*[–—/-]\s*/);

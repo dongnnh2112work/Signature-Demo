@@ -42,34 +42,3 @@ export function pickVisible(
   });
   return out.concat(ids.slice(ids.length - keepNewest));
 }
-
-/**
- * Once the wall is full, wishes sit in fixed slots so a rotation or a new
- * arrival only swaps the slots that change instead of reshuffling the wall.
- * Wishes still shown keep their slot; newcomers take the freed ones.
- */
-export function assignSlots(
-  prev: ReadonlyMap<string, number>,
-  visible: readonly string[],
-  slotCount: number,
-): Map<string, number> {
-  const next = new Map<string, number>();
-  const used = new Set<number>();
-  for (const id of visible) {
-    const slot = prev.get(id);
-    if (slot != null && slot < slotCount && !used.has(slot)) {
-      next.set(id, slot);
-      used.add(slot);
-    }
-  }
-  const free: number[] = [];
-  for (let slot = 0; slot < slotCount; slot += 1) {
-    if (!used.has(slot)) free.push(slot);
-  }
-  for (const id of visible) {
-    if (!next.has(id) && free.length) {
-      next.set(id, free.shift() as number);
-    }
-  }
-  return next;
-}

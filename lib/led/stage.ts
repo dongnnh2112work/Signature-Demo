@@ -64,17 +64,6 @@ export function pillSide(id: string): "left" | "right" {
   return h % 2 === 0 ? "left" : "right";
 }
 
-/**
- * Title size as a share of the pill height. Short wishes match the PSD
- * ("SỨC KHỎE" ≈ 26%); longer titles shrink so they stay on one line.
- */
-export function pillTitleSize(title: string) {
-  // One line on the red body: ~74cqw ≈ 200cqh wide, Montserrat ExtraBold caps
-  // run ~0.75em per letter, so size ≈ 267 / letters (cqh), capped 12–26.
-  const len = Math.max(1, title.trim().length);
-  return Math.min(26, Math.max(12, Math.floor(267 / len)));
-}
-
 /** A new guest wish pops out of the star, glows, then settles into its slot. */
 export const SPOTLIGHT_MS = 3600;
 /** At most this many wishes spotlight at once; extra arrivals just fade in. */
