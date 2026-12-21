@@ -11,6 +11,10 @@
   /* LED wish titles. The PSD uses "1FTV HF Gesco"; to switch, add an
      @font-face for it and put its family name first here. */
   --font-wish-title: var(--font-montserrat), "Be Vietnam Pro", sans-serif;
+  /* Self-hosted families (imported in app/layout.tsx). */
+  --font-be-vietnam: "Be Vietnam Pro", system-ui, sans-serif;
+  --font-montserrat: "Montserrat Variable", "Montserrat";
+  --font-playfair: "Playfair Display Variable", "Playfair Display";
 }
 
 @theme inline {
@@ -20,7 +24,7 @@
   --color-cream: #faf4e6;
   --color-gold: #e8c872;
   --font-sans: var(--font-be-vietnam);
-  --font-display: var(--font-display);
+  --font-display: var(--font-playfair);
 }
 
 html,
@@ -30,7 +34,7 @@ body {
 }
 
 .font-display {
-  font-family: var(--font-display), "Times New Roman", serif;
+  font-family: var(--font-playfair), "Times New Roman", serif;
 }
 
 .festive-bg {
@@ -71,7 +75,7 @@ body {
 }
 
 .wish-title {
-  font-family: var(--font-display), "Times New Roman", serif;
+  font-family: var(--font-playfair), "Times New Roman", serif;
   font-style: italic;
   font-weight: 700;
   line-height: 1.05;
