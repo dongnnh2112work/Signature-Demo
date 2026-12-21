@@ -72,7 +72,11 @@ Wall nhận Key Moment realtime (Supabase Realtime khi có `NEXT_PUBLIC_SUPABASE
 `/wall` dựng theo 3 frame PSD của designer, ảnh xuất sẵn trong `public/led/`, toạ độ trong [`lib/led/stage.ts`](lib/led/stage.ts). Khung cố định 3584×896 px: màn LED đúng độ phân giải thì hiển thị 1:1, màn nhỏ hơn thì thu nhỏ giữ tỉ lệ 4:1.
 
 1. **Mã QR** — ngôi sao xanh chứa QR trỏ tới `/sign` (theo `NEXT_PUBLIC_APP_URL`). Đây là màn mặc định.
-2. **Lời chúc** — admin bấm **Chuyển sang lời chúc** ở mục *Màn LED*. Sao QR thu nhỏ, chớp sáng, sao chữ S hiện ra, rồi lời chúc bung ra từ ngôi sao. Màn hiện tối đa 18 viên cỡ lớn ([`lib/led/rotation.ts`](lib/led/rotation.ts)): 8 lời chúc mới nhất luôn hiện, các ô còn lại cứ 6 giây đổi 3 lời chúc cũ theo vòng, mỗi lời chúc giữ nguyên ô của mình. Lời chúc khách vừa gửi bay ra từ ngôi sao, to và sáng trong khoảng 3,6 giây rồi về ô.
+2. **Lời chúc** — admin bấm **Chuyển sang lời chúc** ở mục *Màn LED*. Sao QR thu nhỏ, chớp sáng, sao chữ S hiện ra, rồi lời chúc bung ra từ ngôi sao. Màn hiện tối đa 18 viên cỡ lớn ([`lib/led/rotation.ts`](lib/led/rotation.ts)): 8 lời chúc mới nhất luôn hiện, các chỗ còn lại cứ 6 giây đổi 3 lời chúc cũ theo vòng, viên đang hiện giữ nguyên vị trí. Lời chúc khách vừa gửi bay ra từ ngôi sao, to và sáng trong khoảng 3,6 giây rồi về chỗ.
+
+   Nền không đứng yên ở cả màn QR lẫn màn lời chúc ([`components/LedAmbient.tsx`](components/LedAmbient.tsx)): chùm đèn trên cao lắc nhẹ, dòng sáng chạy dọc vệt vàng từ hai cánh vào ngôi sao, bụi vàng bay lên từ dải lụa và bục, sao nhỏ lấp lánh, quầng sáng sau ngôi sao thở chậm, ánh lóe lướt qua ngôi sao. Chỉ dùng transform/opacity (60 fps), không đè lên mã QR, tắt khi máy bật giảm chuyển động.
+
+   Lời chúc luôn hiện **đủ nội dung**, không cắt "…" ([`lib/led/wishText.ts`](lib/led/wishText.ts)). Cỡ chữ cố định cho cả màn; lời chúc càng dài thì viên càng lớn (1× → 2,2×), chữ vẫn giữ nguyên cỡ. Lời chúc ngắn (≤ 4 chữ) hoặc có dấu " - " giữ kiểu PSD: tiêu đề vàng in hoa + dòng phụ trắng. Câu dài hiện nguyên câu bằng một kiểu chữ, không bị cắt đôi.
 3. **Key Moment** — lời chúc bay vào ngôi sao, chớp sáng, hiện **+100 S-REWARD** và giữ đến khi admin tắt. Không còn chiếu `key-visual.mp4`.
 
 Trạng thái QR/lời chúc nằm ở dòng `wish_wall` của bảng `event_state` (cùng bảng với Key Moment, không đổi schema). Chạy [`006_wish_wall_stage.sql`](supabase/migrations/006_wish_wall_stage.sql) để tạo sẵn dòng này. Sau migration 004 thì nút chuyển màn cần `SUPABASE_SERVICE_ROLE_KEY`, giống nút Key Moment.

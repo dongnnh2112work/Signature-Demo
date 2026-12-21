@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LED_MAX_VISIBLE, LED_PINNED_NEWEST, assignSlots, pickVisible } from "./rotation.ts";
+import { LED_MAX_VISIBLE, LED_PINNED_NEWEST, pickVisible } from "./rotation.ts";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`);
 
@@ -31,20 +31,5 @@ describe("LED wish rotation", () => {
     const seen = new Set<string>();
     for (let t = 0; t < 40; t += 1) pickVisible(all, t).forEach((id) => seen.add(id));
     assert.equal(seen.size, all.length);
-  });
-
-  it("keeps wishes in their slot and gives newcomers the freed ones", () => {
-    const all = ids(40);
-    const a = assignSlots(new Map(), pickVisible(all, 0), LED_MAX_VISIBLE);
-    assert.equal(new Set(a.values()).size, LED_MAX_VISIBLE);
-    const visible = pickVisible(all, 1);
-    const b = assignSlots(a, visible, LED_MAX_VISIBLE);
-    assert.equal(b.size, visible.length);
-    assert.equal(new Set(b.values()).size, b.size);
-    for (const id of visible) {
-      if (a.has(id)) assert.equal(b.get(id), a.get(id));
-    }
-    // same input again changes nothing (safe under React's double render)
-    assert.deepEqual(assignSlots(b, visible, LED_MAX_VISIBLE), b);
   });
 });

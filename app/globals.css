@@ -306,6 +306,245 @@ body {
     transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s;
 }
 
+/* ---------- Ambient background motion (components/LedAmbient.tsx) ----------
+   Slow, so the idle QR and the wish wall never look frozen. Only transform
+   and opacity animate: the GPU composites it all at 60 fps. */
+
+/* Spotlight beams swaying from the top centre. */
+.led-beam {
+  position: absolute;
+  top: -60px;
+  height: 1000px;
+  transform-origin: 50% 0;
+  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(170, 210, 255, 0.5) 0%,
+    rgba(120, 170, 255, 0.16) 45%,
+    rgba(120, 170, 255, 0) 85%
+  );
+  opacity: var(--beam-o, 0.5);
+  transform: rotate(var(--beam-a, 0deg));
+  animation: led-beam-sway ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+@keyframes led-beam-sway {
+  0% {
+    transform: rotate(calc(var(--beam-a, 0deg) - 6deg));
+    opacity: calc(var(--beam-o, 0.5) * 0.55);
+  }
+  100% {
+    transform: rotate(calc(var(--beam-a, 0deg) + 6deg));
+    opacity: var(--beam-o, 0.5);
+  }
+}
+
+/* The gold streaks breathe a little. */
+.led-light {
+  animation: led-light-breathe 6s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+
+@keyframes led-light-breathe {
+  from {
+    opacity: 0.78;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A bright band runs along the streaks, from both wings toward the star. */
+.led-sweep {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  overflow: hidden;
+}
+
+.led-sweep-band {
+  position: absolute;
+  top: 0;
+  width: 760px;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 246, 214, 0) 0%,
+    rgba(255, 246, 214, 0.95) 50%,
+    rgba(255, 246, 214, 0) 100%
+  );
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: 7s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+
+.led-sweep-left {
+  left: -760px;
+  animation-name: led-sweep-left;
+}
+
+.led-sweep-right {
+  left: 100%;
+  animation-name: led-sweep-right;
+}
+
+@keyframes led-sweep-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    transform: translate3d(2350px, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes led-sweep-right {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    transform: translate3d(-2350px, 0, 0);
+    opacity: 0;
+  }
+}
+
+/* Gold dust rising from the ribbons and podium. */
+.led-sparkle {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fffbe8 0%,
+    #ffe08a 30%,
+    rgba(255, 196, 80, 0.45) 55%,
+    rgba(255, 196, 80, 0) 72%
+  );
+  opacity: 0;
+  animation: led-sparkle linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes led-sparkle {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--dx, 0), var(--rise, -300px), 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+/* Little four-point stars blinking in the sky. */
+.led-twinkle {
+  position: absolute;
+  background:
+    radial-gradient(circle, #fffef4 0%, rgba(255, 236, 170, 0.9) 12%, rgba(255, 220, 140, 0) 40%),
+    linear-gradient(90deg, rgba(255, 240, 190, 0) 0%, rgba(255, 244, 200, 0.95) 50%, rgba(255, 240, 190, 0) 100%)
+      center / 100% 8% no-repeat,
+    linear-gradient(180deg, rgba(255, 240, 190, 0) 0%, rgba(255, 244, 200, 0.95) 50%, rgba(255, 240, 190, 0) 100%)
+      center / 8% 100% no-repeat;
+  opacity: 0;
+  animation: led-twinkle ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes led-twinkle {
+  0%,
+  100% {
+    transform: scale(0.3) rotate(0deg);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1) rotate(45deg);
+    opacity: 1;
+  }
+}
+
+/* The glow behind the star breathes slowly. */
+.led-glow-breathe {
+  animation: led-glow-breathe 4.5s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes led-glow-breathe {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+/* A glint crosses the star now and then, clipped to the star's shape. */
+.led-glint {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  overflow: hidden;
+}
+
+.led-glint-band {
+  position: absolute;
+  top: -20%;
+  left: -60%;
+  width: 40%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 252, 235, 0) 0%,
+    rgba(255, 252, 235, 0.75) 50%,
+    rgba(255, 252, 235, 0) 100%
+  );
+  transform: translate3d(0, 0, 0) rotate(18deg);
+  opacity: 0;
+  animation: led-glint 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes led-glint {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(18deg);
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 1;
+  }
+  36%,
+  100% {
+    transform: translate3d(440%, 0, 0) rotate(18deg);
+    opacity: 0;
+  }
+}
+
 /* Soft round burst at the star when the admin switches the stage. */
 .led-burst {
   position: absolute;
@@ -386,10 +625,10 @@ body {
     opacity: 1;
   }
   24% {
-    transform: translate3d(0, 0, 0) scale(1.45);
+    transform: translate3d(0, 0, 0) scale(var(--spot-max, 1.45));
   }
   72% {
-    transform: translate3d(0, 0, 0) scale(1.35);
+    transform: translate3d(0, 0, 0) scale(var(--spot-hold, 1.35));
   }
   100% {
     opacity: 1;
@@ -447,37 +686,51 @@ body {
   user-select: none;
 }
 
-/* Text sits on the red body, clear of the flower and gold swirl. */
+/* Text sits on the red body, clear of the flower and gold swirl.
+   Sizes match lib/led/wishText.ts. They are divided by the pill's tier
+   (--pill-k), so type is the same size on every pill: a long wish gets a
+   bigger pill, never smaller or cut-off text. */
+/* The box stays inside the red body of the art (pill-left/right.webp),
+   clear of the gold rim and the rounded ends, on both sides. */
 .led-pill-copy {
   position: absolute;
-  top: 24%;
-  bottom: 15%;
+  top: 29%;
+  bottom: 20%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   min-width: 0;
+  overflow: visible;
 }
 
 .led-pill-left .led-pill-copy {
-  left: 17%;
-  right: 9%;
+  left: 18%;
+  right: 15%;
 }
 
 .led-pill-right .led-pill-copy {
-  left: 9%;
-  right: 17%;
+  left: 16%;
+  right: 18%;
+}
+
+.led-pill-title,
+.led-pill-sub,
+.led-pill-body {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .led-pill-title {
-  max-width: 100%;
   font-family: var(--font-wish-title);
   font-weight: 800;
-  font-size: var(--pill-title, 26cqh);
-  line-height: 1.12;
+  font-size: calc(22cqh / var(--pill-k, 1));
+  line-height: 1.15;
   /* Room for stacked Vietnamese capitals (Ệ, Ấ…) so they are never clipped. */
-  padding-block: 0.1em;
+  padding-block: 0.08em;
   letter-spacing: -0.01em;
   text-transform: uppercase;
   background: linear-gradient(180deg, #fffbe2 0%, #ffe9a3 38%, #f6c35a 68%, #d38d25 100%);
@@ -485,25 +738,27 @@ body {
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 0.06em 0 rgba(86, 6, 10, 0.6));
-  /* One line, sized by --pill-title; very long titles end in "…". */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .led-pill-sub {
-  max-width: 100%;
-  margin-top: 0.35em;
+  margin-top: 0.25em;
   font-family: var(--font-be-vietnam), sans-serif;
   font-weight: 500;
-  font-size: 12cqh;
-  line-height: 1.1;
+  font-size: calc(11cqh / var(--pill-k, 1));
+  line-height: 1.2;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #fff4dc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* A whole sentence: one style, kept in the guest's own capitalisation. */
+.led-pill-body {
+  font-family: var(--font-wish-title);
+  font-weight: 700;
+  font-size: calc(14cqh / var(--pill-k, 1));
+  line-height: 1.22;
+  color: #ffe9a8;
+  text-shadow: 0 0.06em 0 rgba(86, 6, 10, 0.6);
 }
 
 /* Stage pixels are big; float a little further than the old 16:9 wall. */
@@ -631,7 +886,14 @@ body {
   .led-spot,
   .led-spot::before,
   .wish-leave,
-  .lantern-sway {
+  .lantern-sway,
+  .led-beam,
+  .led-light,
+  .led-sweep-band,
+  .led-sparkle,
+  .led-twinkle,
+  .led-glow-breathe,
+  .led-glint-band {
     animation: none;
   }
 

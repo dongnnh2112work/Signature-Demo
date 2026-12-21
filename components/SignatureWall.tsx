@@ -22,9 +22,10 @@ import {
   reduceKm,
   type KmPhase,
 } from "@/lib/key-moment/sequence";
-import { LED_MAX_VISIBLE, LED_ROTATE_MS, assignSlots, pickVisible } from "@/lib/led/rotation";
+import { LedBeams, LedDust, LedStarGlint, LedStreakSweep } from "@/components/LedAmbient";
+import { centersOf, layoutLed, ledBaseScale, type LedItem } from "@/lib/led/ledLayout";
+import { LED_ROTATE_MS, pickVisible } from "@/lib/led/rotation";
 import {
-  LED_LAYOUT,
   LIGHT_RECT,
   PILL_HEIGHT,
   PILL_WIDTH,
@@ -38,10 +39,8 @@ import {
   STAR_CENTER,
   STAR_QR_RECT,
   STAR_RECT,
-  WISH_EXCLUSIONS,
   fitStage,
   pillSide,
-  pillTitleSize,
   revealDelay,
 } from "@/lib/led/stage";
 import {
@@ -53,10 +52,10 @@ import {
   mergeAdmitBatch,
   shouldAnimateEntrance,
 } from "@/lib/signatures/entrance";
-import { layoutSignatures, type Box, type Rect } from "@/lib/signatures/layout";
+import type { Box, Rect } from "@/lib/signatures/layout";
 import { reconcileSignatureSnapshot } from "@/lib/signatures/pages";
 import type { SignatureRow } from "@/lib/supabase/types";
-import { splitWish } from "@/lib/wish";
+import { ledWishText, nextTier, wishTier } from "@/lib/led/wishText";
 
 const LEAVE_MS = 700;
 const SWAP_IN_MS = 1200;
@@ -76,27 +75,40 @@ function rectStyle(rect: Rect): CSSProperties {
 
 type PillMotion = "spot" | "pop" | null;
 
-/** One wish as the red pill from the PSD: art behind, gold title + white subtitle. */
+/**
+ * One wish as the red pill from the PSD. Type sizes are the same on every
+ * pill; a long wish gets a bigger pill (`tier`) and is always shown in full.
+ */
 function LedWish({
   id,
   message,
   svg,
+  tier,
   motion,
   motionStyle,
 }: {
   id: string;
   message: string;
   svg?: string;
+  tier: number;
   motion: PillMotion;
   motionStyle?: CSSProperties;
 }) {
   const side = pillSide(id);
-  const { title, subtitle } = splitWish(message);
+  const text = ledWishText(message);
   const motionClass = motion === "spot" ? " led-spot" : motion === "pop" ? " led-pop" : "";
   return (
     <div
       className={`led-pill led-pill-${side}${motionClass}`}
-      style={{ ["--pill-title"]: `${pillTitleSize(title)}cqh`, ...motionStyle } as CSSProperties}
+      style={
+        {
+          ["--pill-k"]: tier,
+          // The spotlight grows a pill to ~1.45× of a standard pill, whatever its tier.
+          ["--spot-max"]: 1 + 0.45 / tier,
+          ["--spot-hold"]: 1 + 0.35 / tier,
+          ...motionStyle,
+        } as CSSProperties
+      }
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -107,10 +119,14 @@ function LedWish({
       />
       <div className="led-pill-copy">
         {message ? (
-          <>
-            <p className="led-pill-title">{title || "…"}</p>
-            {subtitle ? <p className="led-pill-sub">{subtitle}</p> : null}
-          </>
+          text.mode === "body" ? (
+            <p className="led-pill-body">{text.text}</p>
+          ) : (
+            <>
+              <p className="led-pill-title">{text.title || "…"}</p>
+              {text.subtitle ? <p className="led-pill-sub">{text.subtitle}</p> : null}
+            </>
+          )
         ) : svg ? (
           <RasterSvg svg={svg} className="h-full w-full object-contain" />
         ) : (
@@ -121,7 +137,7 @@ function LedWish({
   );
 }
 
-/** Offset (in the pill's own, unscaled units) from its slot to the star centre. */
+/** Offset (in the pill's own, unscaled units) from its place to the star centre. */
 function fromStar(box: Box): CSSProperties {
   const cx = box.left + box.width / 2;
   const cy = box.top + box.height / 2;
@@ -285,7 +301,7 @@ export function SignatureWall({ signUrl }: Props) {
         later(() => setGhosts((g) => g.filter((x) => !leaving.includes(x.row.id))), LEAVE_MS);
       }
       if (arriving.length) {
-        // Fade in after the old wish has mostly faded out of the same slot.
+        // Fade in after the old wish has mostly faded out.
         setSwapIn((e) => [...e, ...arriving]);
         later(() => setSwapIn((e) => e.filter((id) => !arriving.includes(id))), SWAP_IN_MS);
       }
@@ -437,52 +453,68 @@ export function SignatureWall({ signUrl }: Props) {
     [items, tick],
   );
 
-  // Fixed slots for a full wall, laid out once in PSD pixels.
-  const slotBoxes = useMemo(
-    () =>
-      layoutSignatures(
-        Array.from({ length: LED_MAX_VISIBLE }, (_, i) => `slot-${i}`),
-        STAGE_WIDTH,
-        STAGE_HEIGHT,
-        WISH_EXCLUSIONS,
-        LED_LAYOUT,
-      ).boxes,
-    [],
-  );
-
-  // Layout runs in PSD pixels; the whole stage is scaled to the screen. While
-  // the wall is filling up it re-flows (pills grow/shrink to fit); once full,
-  // each wish keeps its slot so rotation never reshuffles the wall.
-  const [slotMemo, setSlotMemo] = useState({
-    ids: [] as string[],
-    slots: new Map<string, number>(),
-  });
-  let slots = slotMemo.slots;
-  if (slotMemo.ids !== visibleIds) {
-    slots =
-      visibleIds.length >= LED_MAX_VISIBLE
-        ? assignSlots(slotMemo.slots, visibleIds, LED_MAX_VISIBLE)
-        : new Map();
-    setSlotMemo({ ids: visibleIds, slots });
-  }
-
-  const boxById = useMemo(() => {
-    if (slots.size === 0 || slotBoxes.length < LED_MAX_VISIBLE) {
-      const flow = layoutSignatures(
-        visibleIds,
-        STAGE_WIDTH,
-        STAGE_HEIGHT,
-        WISH_EXCLUSIONS,
-        LED_LAYOUT,
-      );
-      return new Map(flow.boxes.map((box) => [box.id, box]));
-    }
-    const map = new Map<string, Box>();
-    for (const [id, slot] of slots) {
-      map.set(id, { ...slotBoxes[slot], id });
+  // Pill size per wish: the smallest tier that holds all its words, bumped
+  // up if the rendered text still overflows (see the check below).
+  const [tierBump, setTierBump] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const tierOf = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of items) {
+      const base = row.message ? wishTier(ledWishText(row.message)) : 1;
+      map.set(row.id, Math.max(base, tierBump.get(row.id) ?? 0));
     }
     return map;
-  }, [visibleIds, slotBoxes, slots]);
+  }, [items, tierBump]);
+
+  const ledItems = useMemo<LedItem[]>(
+    () => visibleIds.map((id) => ({ id, tier: tierOf.get(id) ?? 1 })),
+    [visibleIds, tierOf],
+  );
+  const baseScale = ledBaseScale(visibleIds.length);
+
+  // Layout runs in PSD pixels; the whole stage is scaled to the screen. Each
+  // pill keeps its place from the last layout while it still fits, so new,
+  // rotating or removed wishes never reshuffle the wall.
+  const [ledMemo, setLedMemo] = useState({
+    items: [] as LedItem[],
+    scale: 0,
+    boxes: [] as Box[],
+  });
+  let ledBoxes = ledMemo.boxes;
+  if (ledMemo.items !== ledItems || ledMemo.scale !== baseScale) {
+    ledBoxes = layoutLed(ledItems, centersOf(ledMemo.boxes), baseScale);
+    setLedMemo({ items: ledItems, scale: baseScale, boxes: ledBoxes });
+  }
+  const boxById = useMemo(() => new Map(ledBoxes.map((box) => [box.id, box])), [ledBoxes]);
+
+  // Safety net for the text estimate: once fonts are in, any pill whose words
+  // still overflow moves up one size. Text is never cut or shortened.
+  useEffect(() => {
+    let cancelled = false;
+    let raf = 0;
+    void document.fonts.ready.then(() => {
+      if (cancelled) return;
+      raf = window.requestAnimationFrame(() => {
+        const root = mainRef.current;
+        if (!root) return;
+        const bump = new Map<string, number>();
+        root.querySelectorAll<HTMLElement>("article[data-wish-id]").forEach((el) => {
+          const copy = el.querySelector<HTMLElement>(".led-pill-copy");
+          if (!copy || copy.clientHeight === 0) return;
+          if (copy.scrollHeight > copy.clientHeight + 1 || copy.scrollWidth > copy.clientWidth + 1) {
+            const id = el.dataset.wishId ?? "";
+            const now = tierOf.get(id) ?? 1;
+            const up = nextTier(now);
+            if (up > now) bump.set(id, up);
+          }
+        });
+        if (bump.size) setTierBump((prev) => new Map([...prev, ...bump]));
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf);
+    };
+  }, [ledBoxes, tierOf]);
 
   useEffect(() => {
     visibleRef.current = visibleIds;
@@ -530,16 +562,19 @@ export function SignatureWall({ signUrl }: Props) {
             className="pointer-events-none absolute inset-0 h-full w-full"
             draggable={false}
           />
+          <LedBeams />
           <img
             src={event.ledLightSrc}
             alt=""
-            className="pointer-events-none absolute"
+            className="led-light pointer-events-none absolute"
             style={rectStyle(LIGHT_RECT)}
             draggable={false}
           />
+          <LedStreakSweep src={event.ledLightSrc} />
+          <LedDust />
 
           <div
-            className={`pointer-events-none absolute rounded-full${flying ? " km-glow-pulse" : ""}`}
+            className={`pointer-events-none absolute rounded-full${flying ? " km-glow-pulse" : " led-glow-breathe"}`}
             style={{
               left: STAR_CENTER.cx - 520,
               top: STAR_CENTER.cy - 520,
@@ -547,7 +582,7 @@ export function SignatureWall({ signUrl }: Props) {
               height: 1040,
               background:
                 "radial-gradient(circle, rgba(255,214,120,0.32) 0%, rgba(255,214,120,0.08) 40%, transparent 68%)",
-              opacity: showWishes ? 1 : 0,
+              opacity: showWishes ? 1 : 0.7,
               transition: "opacity 0.9s ease",
             }}
           />
@@ -562,6 +597,7 @@ export function SignatureWall({ signUrl }: Props) {
               className="pointer-events-none h-full w-full"
               draggable={false}
             />
+            <LedStarGlint src={event.ledStarQrSrc} />
           </div>
           <div
             className={`led-star led-qr absolute flex items-center justify-center rounded-[22px] bg-white ${showQr ? "is-on" : "is-off"}`}
@@ -581,6 +617,8 @@ export function SignatureWall({ signUrl }: Props) {
               className={`pointer-events-none block h-full w-full${flying ? " km-logo-pulse" : ""}`}
               draggable={false}
             />
+            {/* Kept mounted (hidden while flying) so returning never re-rasterises it. */}
+            <LedStarGlint src={event.ledStarSrc} delay={-2} hidden={flying} />
           </div>
           {/* eslint-enable @next/next/no-img-element */}
 
@@ -612,7 +650,13 @@ export function SignatureWall({ signUrl }: Props) {
                   transform: `translate3d(${box.left + box.width / 2 - PILL_WIDTH / 2}px, ${box.top + box.height / 2 - PILL_HEIGHT / 2}px, 0) scale(${box.scale})`,
                 }}
               >
-                <LedWish id={row.id} message={row.message} svg={row.svg} motion={null} />
+                <LedWish
+                  id={row.id}
+                  message={row.message}
+                  svg={row.svg}
+                  tier={box.scale / Math.max(baseScale, 0.01)}
+                  motion={null}
+                />
               </article>
             ))}
             {items.map((item) => {
@@ -664,6 +708,7 @@ export function SignatureWall({ signUrl }: Props) {
                       id={item.id}
                       message={item.message}
                       svg={item.svg}
+                      tier={tierOf.get(item.id) ?? 1}
                       motion={motion}
                       motionStyle={
                         motion

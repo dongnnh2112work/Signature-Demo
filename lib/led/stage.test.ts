@@ -13,7 +13,6 @@ import {
   WISH_EXCLUSIONS,
   fitStage,
   pillSide,
-  pillTitleSize,
   revealDelay,
   REVEAL_BASE_MS,
   REVEAL_SPREAD_MS,
@@ -48,11 +47,8 @@ describe("LED stage", () => {
     }
   });
 
-  it("keeps a wish on the same side and shrinks long titles", () => {
+  it("keeps a wish on the same side", () => {
     assert.equal(pillSide("abc"), pillSide("abc"));
-    assert.equal(pillTitleSize("Sức Khỏe"), 26);
-    assert.ok(pillTitleSize("Chúc cả nhà một năm mới thật nhiều niềm vui") < 26);
-    assert.ok(pillTitleSize("x".repeat(200)) >= 12);
   });
 
   it("reveals pills nearest the star first", () => {
