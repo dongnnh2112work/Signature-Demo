@@ -1,4 +1,4 @@
-const MAX_MESSAGE = 200;
+const MAX_MESSAGE = 50;
 const MAX_SVG = 48_000;
 
 const ALLOWED_TAGS = new Set([
@@ -54,12 +54,25 @@ const ALLOWED_ATTR = new Set([
   "data-kind",
 ]);
 
+/**
+ * Cuts a wish to the limit. NFC first, so a Vietnamese letter typed as a base
+ * letter plus combining marks counts as one character, like it looks; never
+ * leaves half of an emoji at the end.
+ */
+export function clampMessage(input: string, max = MAX_MESSAGE) {
+  const text = input.normalize("NFC");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 export function sanitizeMessage(input: string) {
-  return input
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_MESSAGE);
+  return clampMessage(
+    input
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ).trim();
 }
 
 export function escapeXml(value: string) {
