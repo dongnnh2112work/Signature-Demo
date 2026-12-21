@@ -1,5 +1,6 @@
 import { SignatureWall } from "@/components/SignatureWall";
 import { event } from "@/lib/event";
+import { getAppOrigin } from "@/lib/origin";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -7,6 +8,10 @@ export const metadata: Metadata = {
   description: event.wallTitle,
 };
 
-export default function WallPage() {
-  return <SignatureWall />;
+export const dynamic = "force-dynamic";
+
+export default async function WallPage() {
+  const origin = await getAppOrigin();
+
+  return <SignatureWall signUrl={`${origin}/sign`} />;
 }

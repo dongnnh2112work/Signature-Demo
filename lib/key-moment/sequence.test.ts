@@ -211,3 +211,14 @@ describe("Key Moment wall sequence", () => {
     assert.equal(playing.currentTime, 0);
   });
 });
+
+describe("reward frame", () => {
+  it("shows from the flash on and hides at idle", async () => {
+    const { kmRewardVisible } = await import("./sequence.ts");
+    assert.equal(kmRewardVisible("idle"), false);
+    assert.equal(kmRewardVisible("fly"), false);
+    assert.equal(kmRewardVisible("flash"), true);
+    assert.equal(kmRewardVisible("video"), true);
+    assert.equal(kmRewardVisible("crossfade"), true);
+  });
+});

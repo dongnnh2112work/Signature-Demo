@@ -46,7 +46,12 @@ export function AdminDesk() {
   const [busyId, setBusyId] = useState("");
   const [keyMoment, setKeyMomentOn] = useState(false);
   const [keyMomentBusy, setKeyMomentBusy] = useState(false);
-  const [confirm, setConfirm] = useState<"key" | "key-off" | "clear" | null>(null);
+  const [confirm, setConfirm] = useState<
+    "key" | "key-off" | "clear" | "stage-wishes" | "stage-qr" | null
+  >(null);
+  const [wishWall, setWishWallOn] = useState(false);
+  const [stageBusy, setStageBusy] = useState(false);
+  const ignoreStagePollUntilRef = useRef(0);
   const keyMomentInflightRef = useRef(false);
   const [canDelete, setCanDelete] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -73,6 +78,18 @@ export function AdminDesk() {
       }
       setKeyMomentOn(active);
     });
+  }, [authed]);
+
+  useEffect(() => {
+    if (!authed) {
+      return;
+    }
+    return subscribeKeyMoment((active) => {
+      if (Date.now() < ignoreStagePollUntilRef.current) {
+        return;
+      }
+      setWishWallOn(active);
+    }, "wish_wall");
   }, [authed]);
 
   useEffect(() => {
@@ -147,6 +164,23 @@ export function AdminDesk() {
     } finally {
       keyMomentInflightRef.current = false;
       setKeyMomentBusy(false);
+    }
+  }
+
+  async function applyStage(next: boolean) {
+    if (stageBusy) {
+      return;
+    }
+    setStageBusy(true);
+    setActionError("");
+    try {
+      await setKeyMoment(next, "wish_wall");
+      setWishWallOn(next);
+      ignoreStagePollUntilRef.current = Date.now() + 4000;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : event.adminActionError);
+    } finally {
+      setStageBusy(false);
     }
   }
 
@@ -269,7 +303,26 @@ export function AdminDesk() {
           </p>
         ) : null}
 
-        <section className="festive-frame mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-4">
+        <section className="festive-frame mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/35 bg-white/5 px-4 py-4">
+          <div>
+            <p className="text-xs font-medium tracking-[0.22em] text-gold uppercase">
+              {event.adminStageTitle}
+            </p>
+            <p className="mt-1 text-sm text-cream/70">
+              {wishWall ? event.adminStageWishes : event.adminStageQr}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirm(wishWall ? "stage-qr" : "stage-wishes")}
+            disabled={stageBusy}
+            className="h-11 rounded-full bg-gold px-5 text-sm font-semibold text-[#1a1408] disabled:opacity-40"
+          >
+            {wishWall ? event.adminStageToQr : event.adminStageToWishes}
+          </button>
+        </section>
+
+        <section className="festive-frame mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-4">
           <div>
             <p className="text-xs font-medium tracking-[0.22em] text-gold uppercase">
               {event.adminKeyMomentTitle}
@@ -394,6 +447,31 @@ export function AdminDesk() {
           }
           setConfirm(null);
           void applyKeyMoment(nextKeyMomentState("deactivate"));
+        }}
+      />
+      <ConfirmDialog
+        open={confirm === "stage-wishes"}
+        title={event.adminStageTitle}
+        body={event.adminStageToWishesConfirm}
+        confirmLabel={event.adminConfirm}
+        cancelLabel={event.adminCancel}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void applyStage(true);
+        }}
+      />
+      <ConfirmDialog
+        open={confirm === "stage-qr"}
+        title={event.adminStageTitle}
+        body={event.adminStageToQrConfirm}
+        confirmLabel={event.adminConfirm}
+        cancelLabel={event.adminCancel}
+        initialFocus="cancel"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void applyStage(false);
         }}
       />
       <ConfirmDialog

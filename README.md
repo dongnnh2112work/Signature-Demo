@@ -67,7 +67,19 @@ Một cờ **server-only** (`DEMO_OPEN_ADMIN`), **không** `NEXT_PUBLIC_`. Mặc
 
 Wall nhận Key Moment realtime (Supabase Realtime khi có `NEXT_PUBLIC_SUPABASE_*`; không thì poll local).
 
-## Video Key Visual
+## Màn LED (3584×896)
+
+`/wall` dựng theo 3 frame PSD của designer, ảnh xuất sẵn trong `public/led/`, toạ độ trong [`lib/led/stage.ts`](lib/led/stage.ts). Khung cố định 3584×896 px: màn LED đúng độ phân giải thì hiển thị 1:1, màn nhỏ hơn thì thu nhỏ giữ tỉ lệ 4:1.
+
+1. **Mã QR** — ngôi sao xanh chứa QR trỏ tới `/sign` (theo `NEXT_PUBLIC_APP_URL`). Đây là màn mặc định.
+2. **Lời chúc** — admin bấm **Chuyển sang lời chúc** ở mục *Màn LED*. Sao QR thu nhỏ, chớp sáng, sao chữ S hiện ra, rồi lời chúc bung ra từ ngôi sao. Màn hiện tối đa 18 viên cỡ lớn ([`lib/led/rotation.ts`](lib/led/rotation.ts)): 8 lời chúc mới nhất luôn hiện, các ô còn lại cứ 6 giây đổi 3 lời chúc cũ theo vòng, mỗi lời chúc giữ nguyên ô của mình. Lời chúc khách vừa gửi bay ra từ ngôi sao, to và sáng trong khoảng 3,6 giây rồi về ô.
+3. **Key Moment** — lời chúc bay vào ngôi sao, chớp sáng, hiện **+100 S-REWARD** và giữ đến khi admin tắt. Không còn chiếu `key-visual.mp4`.
+
+Trạng thái QR/lời chúc nằm ở dòng `wish_wall` của bảng `event_state` (cùng bảng với Key Moment, không đổi schema). Chạy [`006_wish_wall_stage.sql`](supabase/migrations/006_wish_wall_stage.sql) để tạo sẵn dòng này. Sau migration 004 thì nút chuyển màn cần `SUPABASE_SERVICE_ROLE_KEY`, giống nút Key Moment.
+
+Tiêu đề lời chúc tạm dùng **Montserrat** thay cho font "1FTV HF Gesco" trong PSD. Khi có file font: thêm `@font-face` vào `app/globals.css` và đặt tên font đó đầu tiên trong `--font-wish-title`.
+
+## Video Key Visual (không còn dùng trên LED)
 
 `public/key-visual.mp4` giữ nguyên (không re-encode trong repo). Nên thay bằng bản nén hơn trước sự kiện:
 

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { keyMomentWriteStrategy } from "@/lib/demo";
+import type { EventFlag } from "@/lib/key-moment/flags";
 import { getLocalKeyMoment, setLocalKeyMoment } from "@/lib/key-moment/store";
 import {
   getSupabaseAnonServerClient,
@@ -12,30 +13,30 @@ import {
 
 export const KEY_MOMENT_ROW_ID = "key_moment";
 
-export async function readKeyMoment() {
+export async function readKeyMoment(flag: EventFlag = "key_moment") {
   const anon = getSupabaseAnonServerClient();
   if (anon) {
     const { data, error } = await anon
       .from("event_state")
       .select("active")
-      .eq("id", KEY_MOMENT_ROW_ID)
+      .eq("id", flag)
       .maybeSingle();
     if (error) {
       throw error;
     }
     return Boolean(data?.active);
   }
-  return getLocalKeyMoment();
+  return getLocalKeyMoment(flag);
 }
 
-export async function writeKeyMoment(active: boolean) {
+export async function writeKeyMoment(active: boolean, flag: EventFlag = "key_moment") {
   const strategy = keyMomentWriteStrategy({
     hasSupabaseConfig: hasSupabaseConfig(),
     hasServiceRole: hasSupabaseServiceRole(),
   });
 
   if (strategy === "local") {
-    return { active: setLocalKeyMoment(active) };
+    return { active: setLocalKeyMoment(active, flag) };
   }
 
   const service = strategy === "service" ? getSupabaseServiceClient() : null;
@@ -45,7 +46,7 @@ export async function writeKeyMoment(active: boolean) {
   }
 
   const payload = {
-    id: KEY_MOMENT_ROW_ID,
+    id: flag,
     active,
     updated_at: new Date().toISOString(),
   };
@@ -63,7 +64,7 @@ export async function writeKeyMoment(active: boolean) {
   const { error: updateError, data } = await client
     .from("event_state")
     .update({ active, updated_at: payload.updated_at })
-    .eq("id", KEY_MOMENT_ROW_ID)
+    .eq("id", flag)
     .select("active")
     .maybeSingle();
 

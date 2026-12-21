@@ -36,6 +36,27 @@ export const MARGIN = 20;
 export const MAX_ROTATE_DEG = 6;
 export const LOGO_PAD = 28;
 
+/** Overrides for a wall that is not the default 16:9 layout (e.g. the 4:1 LED stage). */
+export type LayoutOptions = {
+  cardWidth: number;
+  cardHeight: number;
+  /** Space kept free at the top (title bar). */
+  header: number;
+  margin: number;
+  /** Multiplies each wish's random tilt; 0 keeps every card level. */
+  rotateFactor: number;
+  minScale: number;
+};
+
+export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
+  cardWidth: BASE_CARD_WIDTH,
+  cardHeight: BASE_CARD_HEIGHT,
+  header: HEADER,
+  margin: MARGIN,
+  rotateFactor: 1,
+  minScale: MIN_CARD_SCALE,
+};
+
 type Pose = { nx: number; ny: number; rotate: number; size: number };
 type Cached = {
   nx: number;
@@ -162,11 +183,12 @@ function gridCenters(
   vh: number,
   aabbW: number,
   aabbH: number,
+  opts: LayoutOptions,
 ) {
-  const minX = MARGIN + aabbW / 2;
-  const maxX = vw - MARGIN - aabbW / 2;
-  const minY = HEADER + aabbH / 2;
-  const maxY = vh - MARGIN - aabbH / 2;
+  const minX = opts.margin + aabbW / 2;
+  const maxX = vw - opts.margin - aabbW / 2;
+  const minY = opts.header + aabbH / 2;
+  const maxY = vh - opts.margin - aabbH / 2;
   const spanX = Math.max(0, maxX - minX);
   const spanY = Math.max(0, maxY - minY);
   const stepX = Math.max(16, aabbW + CARD_GAP);
@@ -192,23 +214,24 @@ function centerFromNorm(
   vh: number,
   aabbW: number,
   aabbH: number,
+  opts: LayoutOptions,
 ) {
-  const minX = MARGIN + aabbW / 2;
-  const maxX = vw - MARGIN - aabbW / 2;
-  const minY = HEADER + aabbH / 2;
-  const maxY = vh - MARGIN - aabbH / 2;
+  const minX = opts.margin + aabbW / 2;
+  const maxX = vw - opts.margin - aabbW / 2;
+  const minY = opts.header + aabbH / 2;
+  const maxY = vh - opts.margin - aabbH / 2;
   return {
     cx: minX + nx * Math.max(0, maxX - minX),
     cy: minY + ny * Math.max(0, maxY - minY),
   };
 }
 
-function inBounds(rect: Rect, vw: number, vh: number) {
+function inBounds(rect: Rect, vw: number, vh: number, opts: LayoutOptions) {
   return (
-    rect.left >= MARGIN - 1 &&
-    rect.top >= HEADER - 1 &&
-    rect.left + rect.width <= vw - MARGIN + 1 &&
-    rect.top + rect.height <= vh - MARGIN + 1
+    rect.left >= opts.margin - 1 &&
+    rect.top >= opts.header - 1 &&
+    rect.left + rect.width <= vw - opts.margin + 1 &&
+    rect.top + rect.height <= vh - opts.margin + 1
   );
 }
 
@@ -222,6 +245,7 @@ function tryPlace(
   vh: number,
   zones: Rect[],
   crowdScale: number,
+  opts: LayoutOptions,
 ): Box[] | null {
   const placed: Box[] = [];
   const aabbs: Rect[] = [];
@@ -229,9 +253,10 @@ function tryPlace(
   for (const id of ids) {
     const pose = wishPose(id);
     const scale = cardScale(id, crowdScale);
-    const width = BASE_CARD_WIDTH * scale;
-    const height = BASE_CARD_HEIGHT * scale;
-    const probe = rotatedAabb(0, 0, width, height, pose.rotate);
+    const width = opts.cardWidth * scale;
+    const height = opts.cardHeight * scale;
+    const rotate = opts.rotateFactor === 0 ? 0 : pose.rotate * opts.rotateFactor;
+    const probe = rotatedAabb(0, 0, width, height, rotate);
     const aabbW = probe.width;
     const aabbH = probe.height;
     const cached = poseCache.get(id);
@@ -242,8 +267,8 @@ function tryPlace(
       nx: number,
       ny: number,
     ): { box: Box; used: Cached } | null => {
-      const aabb = rotatedAabb(cx, cy, width, height, pose.rotate);
-      if (!inBounds(aabb, vw, vh)) {
+      const aabb = rotatedAabb(cx, cy, width, height, rotate);
+      if (!inBounds(aabb, vw, vh, opts)) {
         return null;
       }
       if (zones.some((zone) => rectsOverlap(aabb, zone))) {
@@ -259,7 +284,7 @@ function tryPlace(
           top: cy - height / 2,
           width,
           height,
-          rotate: pose.rotate,
+          rotate,
           page: 0,
           scale,
         },
@@ -273,7 +298,7 @@ function tryPlace(
     }
     if (!found) {
       for (const { nx, ny } of candidateNorms(id)) {
-        const { cx, cy } = centerFromNorm(nx, ny, vw, vh, aabbW, aabbH);
+        const { cx, cy } = centerFromNorm(nx, ny, vw, vh, aabbW, aabbH, opts);
         found = tryCenter(cx, cy, nx, ny);
         if (found) {
           break;
@@ -281,7 +306,7 @@ function tryPlace(
       }
     }
     if (!found) {
-      for (const cell of gridCenters(vw, vh, aabbW, aabbH)) {
+      for (const cell of gridCenters(vw, vh, aabbW, aabbH, opts)) {
         found = tryCenter(cell.cx, cell.cy, 0.5, 0.5);
         if (found) {
           break;
@@ -313,18 +338,19 @@ function fitVisible(
   vw: number,
   vh: number,
   zones: Rect[],
+  opts: LayoutOptions,
 ): { boxes: Box[]; scale: number } | null {
-  const atFull = tryPlace(ids, vw, vh, zones, 1);
+  const atFull = tryPlace(ids, vw, vh, zones, 1, opts);
   if (atFull) {
     return { boxes: atFull, scale: 1 };
   }
 
   let best: { boxes: Box[]; scale: number } | null = null;
-  let lo = MIN_CARD_SCALE;
+  let lo = opts.minScale;
   let hi = 1;
   for (let i = 0; i < 8; i += 1) {
     const mid = (lo + hi) / 2;
-    const boxes = tryPlace(ids, vw, vh, zones, mid);
+    const boxes = tryPlace(ids, vw, vh, zones, mid, opts);
     if (boxes) {
       best = { boxes, scale: mid };
       lo = mid;
@@ -333,9 +359,9 @@ function fitVisible(
     }
   }
   if (!best) {
-    const boxes = tryPlace(ids, vw, vh, zones, MIN_CARD_SCALE);
+    const boxes = tryPlace(ids, vw, vh, zones, opts.minScale, opts);
     if (boxes) {
-      return { boxes, scale: MIN_CARD_SCALE };
+      return { boxes, scale: opts.minScale };
     }
   }
   return best;
@@ -357,7 +383,9 @@ export function layoutSignatures(
   vw: number,
   vh: number,
   exclusions: Rect[] = [],
+  options: Partial<LayoutOptions> = {},
 ): LayoutResult {
+  const opts: LayoutOptions = { ...DEFAULT_LAYOUT_OPTIONS, ...options };
   const live = new Set(ids);
   for (const key of poseCache.keys()) {
     if (!live.has(key)) {
@@ -373,14 +401,14 @@ export function layoutSignatures(
     (zone) => inflateRect(zone, exclusions.length ? LOGO_PAD : 0),
   );
 
-  let fitted = fitVisible(ids, vw, vh, zones);
+  let fitted = fitVisible(ids, vw, vh, zones, opts);
   let start = 0;
   if (!fitted) {
     let lo = 1;
     let hi = ids.length;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const attempt = fitVisible(ids.slice(mid), vw, vh, zones);
+      const attempt = fitVisible(ids.slice(mid), vw, vh, zones, opts);
       if (attempt) {
         fitted = attempt;
         start = mid;
@@ -392,7 +420,7 @@ export function layoutSignatures(
   }
 
   if (!fitted) {
-    return emptyLayout(ids.length, MIN_CARD_SCALE);
+    return emptyLayout(ids.length, opts.minScale);
   }
 
   for (let i = 0; i < start; i += 1) {
@@ -404,7 +432,9 @@ export function layoutSignatures(
     boxes: fitted.boxes,
     pageCount: 1,
     cellWidth: widths.length ? Math.min(...widths) : 0,
-    cellHeight: widths.length ? Math.min(...widths) * SIGNATURE_ASPECT : 0,
+    cellHeight: widths.length
+      ? Math.min(...widths) * (opts.cardHeight / opts.cardWidth)
+      : 0,
     scale: fitted.scale,
     hidden: start,
   };

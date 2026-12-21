@@ -187,6 +187,11 @@ export function kmVideoVisible(phase: KmPhase) {
   return phase === "flash" || phase === "video" || phase === "crossfade";
 }
 
+/** The +100 S-REWARD frame: revealed under the flash, then held until Key Moment is turned off. */
+export function kmRewardVisible(phase: KmPhase) {
+  return phase === "flash" || phase === "video" || phase === "crossfade";
+}
+
 export function kmWallVisible(phase: KmPhase) {
   return phase === "idle" || phase === "fly" || phase === "crossfade";
 }

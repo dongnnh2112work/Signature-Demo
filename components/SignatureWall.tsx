@@ -1,35 +1,49 @@
 "use client";
 
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Emblem } from "@/components/Emblem";
 import { RasterSvg } from "@/components/RasterSvg";
-import { WishBanner } from "@/components/WishBanner";
 import { event } from "@/lib/event";
 import { subscribeKeyMoment } from "@/lib/key-moment/client";
 import {
   KM_EASE_IN,
-  KM_FLASH_HOLD_MAX_MS,
   KM_FLASH_MS,
-  KM_FLASH_PLAY_AT_MS,
+  KM_FLASH_PEAK_MS,
   KM_FLY_DURATION_MS,
   KM_FLY_MS,
   KM_FLY_SCALE,
   createKmState,
   kmCardFlyTarget,
-  kmFlashAdvanceAtMs,
   kmFlashVisible,
   kmFlyDelay,
   kmPhaseDelay,
-  kmVideoAction,
-  kmVideoReadyToReveal,
-  kmVideoVisible,
+  kmRewardVisible,
   kmWallVisible,
-  logoCenter,
-  playKmVideo,
   reduceKm,
   type KmPhase,
-  type KmPoint,
 } from "@/lib/key-moment/sequence";
+import { LED_MAX_VISIBLE, LED_ROTATE_MS, assignSlots, pickVisible } from "@/lib/led/rotation";
+import {
+  LED_LAYOUT,
+  LIGHT_RECT,
+  PILL_HEIGHT,
+  PILL_WIDTH,
+  QR_RECT,
+  REVEAL_MS,
+  SPOTLIGHT_MAX,
+  SPOTLIGHT_MS,
+  STAGE_BURST_MS,
+  STAGE_HEIGHT,
+  STAGE_WIDTH,
+  STAR_CENTER,
+  STAR_QR_RECT,
+  STAR_RECT,
+  WISH_EXCLUSIONS,
+  fitStage,
+  pillSide,
+  pillTitleSize,
+  revealDelay,
+} from "@/lib/led/stage";
 import {
   listSignatures,
   subscribeSignatures,
@@ -39,70 +53,106 @@ import {
   mergeAdmitBatch,
   shouldAnimateEntrance,
 } from "@/lib/signatures/entrance";
-import {
-  BASE_CARD_HEIGHT,
-  BASE_CARD_WIDTH,
-  type Rect,
-  layoutSignatures,
-} from "@/lib/signatures/layout";
+import { layoutSignatures, type Box, type Rect } from "@/lib/signatures/layout";
 import { reconcileSignatureSnapshot } from "@/lib/signatures/pages";
 import type { SignatureRow } from "@/lib/supabase/types";
+import { splitWish } from "@/lib/wish";
 
-function WishVisual({
+const LEAVE_MS = 700;
+const SWAP_IN_MS = 1200;
+const LED_ART = [
+  event.ledBackgroundSrc,
+  event.ledLightSrc,
+  event.ledStarSrc,
+  event.ledStarQrSrc,
+  event.ledPillLeftSrc,
+  event.ledPillRightSrc,
+  event.ledRewardSrc,
+];
+
+function rectStyle(rect: Rect): CSSProperties {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+type PillMotion = "spot" | "pop" | null;
+
+/** One wish as the red pill from the PSD: art behind, gold title + white subtitle. */
+function LedWish({
+  id,
   message,
   svg,
-  className,
+  motion,
+  motionStyle,
 }: {
+  id: string;
   message: string;
   svg?: string;
-  className?: string;
+  motion: PillMotion;
+  motionStyle?: CSSProperties;
 }) {
-  if (message) {
-    return <WishBanner message={message} className={className} />;
-  }
-  if (svg) {
-    return (
-      <div className={`wish-banner overflow-hidden ${className ?? ""}`}>
-        <RasterSvg svg={svg} className="h-full w-full object-contain p-2" />
+  const side = pillSide(id);
+  const { title, subtitle } = splitWish(message);
+  const motionClass = motion === "spot" ? " led-spot" : motion === "pop" ? " led-pop" : "";
+  return (
+    <div
+      className={`led-pill led-pill-${side}${motionClass}`}
+      style={{ ["--pill-title"]: `${pillTitleSize(title)}cqh`, ...motionStyle } as CSSProperties}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={side === "left" ? event.ledPillLeftSrc : event.ledPillRightSrc}
+        alt=""
+        className="led-pill-art"
+        draggable={false}
+      />
+      <div className="led-pill-copy">
+        {message ? (
+          <>
+            <p className="led-pill-title">{title || "…"}</p>
+            {subtitle ? <p className="led-pill-sub">{subtitle}</p> : null}
+          </>
+        ) : svg ? (
+          <RasterSvg svg={svg} className="h-full w-full object-contain" />
+        ) : (
+          <p className="led-pill-title">…</p>
+        )}
       </div>
-    );
-  }
-  return <WishBanner message="…" className={className} />;
+    </div>
+  );
 }
 
-function measureExclusion(el: Element, root: Element): Rect {
-  const a = el.getBoundingClientRect();
-  const b = root.getBoundingClientRect();
+/** Offset (in the pill's own, unscaled units) from its slot to the star centre. */
+function fromStar(box: Box): CSSProperties {
+  const cx = box.left + box.width / 2;
+  const cy = box.top + box.height / 2;
   return {
-    left: a.left - b.left,
-    top: a.top - b.top,
-    width: a.width,
-    height: a.height,
-  };
+    ["--fx"]: `${(STAR_CENTER.cx - cx) / box.scale}px`,
+    ["--fy"]: `${(STAR_CENTER.cy - cy) / box.scale}px`,
+  } as CSSProperties;
 }
 
-export function SignatureWall() {
+type Props = {
+  /** Guest sign-in URL encoded in the QR inside the star. */
+  signUrl: string;
+};
+
+export function SignatureWall({ signUrl }: Props) {
   const mainRef = useRef<HTMLElement>(null);
-  const emblemRef = useRef<HTMLImageElement>(null);
-  const viewRef = useRef({ w: 0, h: 0 });
-  const [view, setView] = useState(() => {
-    if (typeof window === "undefined") {
-      return { w: 0, h: 0 };
-    }
-    return { w: window.innerWidth, h: window.innerHeight };
-  });
+  // Start at 0 on server and client alike (no hydration mismatch); the
+  // ResizeObserver reports the real size on its first callback.
+  const [view, setView] = useState({ w: 0, h: 0 });
   const [items, setItems] = useState<SignatureRow[]>([]);
-  const [exclusions, setExclusions] = useState<Rect[]>([]);
   const [entering, setEntering] = useState<string[]>([]);
+  const [spotlight, setSpotlight] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [km, setKm] = useState(createKmState);
   const [flyNow, setFlyNow] = useState(false);
-  const [flyCenter, setFlyCenter] = useState<KmPoint | null>(null);
-  const [flashHold, setFlashHold] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const audioUnlockedRef = useRef(false);
-  const prevPhaseRef = useRef<KmPhase>("idle");
-  const freezeLayoutRef = useRef(false);
+  const [wishWall, setWishWall] = useState<boolean | null>(null);
+  const [burst, setBurst] = useState(0);
+  const [reveal, setReveal] = useState(0);
+  const [tick, setTick] = useState(0);
+  const [swapIn, setSwapIn] = useState<string[]>([]);
+  const [ghosts, setGhosts] = useState<{ row: SignatureRow; box: Box }[]>([]);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const admittedAtRef = useRef(new Map<string, number>());
   const itemsRef = useRef<SignatureRow[]>([]);
@@ -110,6 +160,19 @@ export function SignatureWall() {
   const pendingRef = useRef<SignatureRow[]>([]);
   const rafRef = useRef(0);
   const primedRef = useRef(false);
+  const stageRef = useRef<boolean | null>(null);
+  const visibleRef = useRef<string[]>([]);
+  const boxesRef = useRef(new Map<string, Box>());
+  const spotlightRef = useRef<string[]>([]);
+  const tickRef = useRef(0);
+
+  function later(fn: () => void, ms: number) {
+    const id = window.setTimeout(() => {
+      timeoutsRef.current.delete(id);
+      fn();
+    }, ms);
+    timeoutsRef.current.add(id);
+  }
 
   useEffect(() => {
     const node = mainRef.current;
@@ -117,51 +180,28 @@ export function SignatureWall() {
       return;
     }
     const observer = new ResizeObserver((entries) => {
-      const next = {
+      setView({
         w: Math.round(entries[0]?.contentRect.width ?? 0),
         h: Math.round(entries[0]?.contentRect.height ?? 0),
-      };
-      viewRef.current = next;
-      setView(next);
+      });
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
+  // Decode the big art up front so the first Key Moment / stage swap does not
+  // stall on a 3584×896 image decode.
   useEffect(() => {
-    const emblem = emblemRef.current;
-    const root = mainRef.current;
-    if (!emblem || !root) {
-      return;
+    for (const src of LED_ART) {
+      const img = new Image();
+      img.src = src;
+      void img.decode().catch(() => {});
     }
-    const update = () => {
-      if (freezeLayoutRef.current) {
-        return;
-      }
-      const rect = measureExclusion(emblem, root);
-      if (rect.width < 8 || rect.height < 8) {
-        return;
-      }
-      setExclusions([rect]);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(emblem);
-    observer.observe(root);
-    emblem.addEventListener("load", update);
-    return () => {
-      observer.disconnect();
-      emblem.removeEventListener("load", update);
-    };
   }, []);
 
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
-
-  useEffect(() => {
-    viewRef.current = view;
-  }, [view]);
 
   useEffect(
     () =>
@@ -172,23 +212,35 @@ export function SignatureWall() {
     [],
   );
 
+  useEffect(
+    () =>
+      subscribeKeyMoment((active) => {
+        const prev = stageRef.current;
+        stageRef.current = active;
+        setWishWall(active);
+        if (prev === null || prev === active) {
+          return;
+        }
+        // A real switch (not first load): burst at the star, then wishes pop out.
+        setBurst((n) => n + 1);
+        later(() => setBurst(0), STAGE_BURST_MS);
+        if (active) {
+          setReveal((n) => n + 1);
+          later(() => setReveal(0), REVEAL_MS);
+        }
+      }, "wish_wall"),
+    [],
+  );
+
+  // Two frames after entering "fly", swap every card to its target transform
+  // so the CSS transition runs from the resting pose.
   useEffect(() => {
-    freezeLayoutRef.current = km.phase === "fly" || km.phase === "flash";
     if (km.phase !== "fly") {
       return;
     }
-    const emblem = emblemRef.current;
-    const root = mainRef.current;
-    const center =
-      emblem && root
-        ? logoCenter(emblem.getBoundingClientRect(), root.getBoundingClientRect())
-        : { cx: viewRef.current.w / 2, cy: viewRef.current.h / 2 };
     let inner = 0;
     const outer = window.requestAnimationFrame(() => {
-      inner = window.requestAnimationFrame(() => {
-        setFlyCenter(center);
-        setFlyNow(true);
-      });
+      inner = window.requestAnimationFrame(() => setFlyNow(true));
     });
     return () => {
       window.cancelAnimationFrame(outer);
@@ -198,9 +250,6 @@ export function SignatureWall() {
   }, [km.phase]);
 
   useEffect(() => {
-    if (km.phase === "flash") {
-      return;
-    }
     const delay = kmPhaseDelay(km.phase);
     if (delay == null) {
       return;
@@ -212,156 +261,61 @@ export function SignatureWall() {
     return () => window.clearTimeout(id);
   }, [km.phase, km.generation]);
 
+  // Rotate older wishes while the wall is idle; leavers fade out in place.
+  const rotating = wishWall === true && km.phase === "idle";
   useEffect(() => {
-    const unlock = () => {
-      audioUnlockedRef.current = true;
-      const video = videoRef.current;
-      if (video && !video.paused) {
-        video.muted = false;
-      }
-    };
-    window.addEventListener("pointerdown", unlock);
-    return () => window.removeEventListener("pointerdown", unlock);
-  }, []);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) {
+    if (!rotating) {
       return;
     }
-    const from = prevPhaseRef.current;
-    const to = km.phase;
-    prevPhaseRef.current = to;
-    const muted = !audioUnlockedRef.current;
-    const action = kmVideoAction(to);
-
-    if (action === "pause") {
-      video.pause();
-      return;
-    }
-
-    if (action === "preload") {
-      let cancelled = false;
-      const onReady = () => {
-        if (!cancelled) {
-          void prime();
-        }
-      };
-      const prime = async () => {
-        if (cancelled) {
-          return;
-        }
-        await playKmVideo(video, muted, true);
-        if (cancelled) {
-          return;
-        }
-        video.pause();
-        video.currentTime = 0;
-      };
-      video.pause();
-      video.currentTime = 0;
-      if (kmVideoReadyToReveal(video.readyState)) {
-        void prime();
-      } else {
-        video.addEventListener("canplaythrough", onReady, { once: true });
+    const timer = window.setInterval(() => {
+      const next = tickRef.current + 1;
+      tickRef.current = next;
+      const ids = itemsRef.current.map((row) => row.id);
+      const now = new Set(pickVisible(ids, next));
+      const leaving = visibleRef.current.filter((id) => !now.has(id));
+      const arriving = [...now].filter((id) => !visibleRef.current.includes(id));
+      const rows = new Map(itemsRef.current.map((row) => [row.id, row]));
+      const out = leaving.flatMap((id) => {
+        const row = rows.get(id);
+        const box = boxesRef.current.get(id);
+        return row && box ? [{ row, box }] : [];
+      });
+      if (out.length) {
+        setGhosts((g) => [...g, ...out]);
+        later(() => setGhosts((g) => g.filter((x) => !leaving.includes(x.row.id))), LEAVE_MS);
       }
-      return () => {
-        cancelled = true;
-        video.removeEventListener("canplaythrough", onReady);
-        video.pause();
-      };
-    }
-
-    if (to === "flash") {
-      video.pause();
-      video.currentTime = 0;
-      return;
-    }
-
-    void playKmVideo(video, muted, from !== "flash" && from !== "crossfade");
-  }, [km.phase]);
-
-  useEffect(() => {
-    if (km.phase !== "flash") {
-      return;
-    }
-    const video = videoRef.current;
-    const generation = km.generation;
-    const started = performance.now();
-    let firstFrameAt: number | null = null;
-    let advanced = false;
-    let playTimer = 0;
-    let pollTimer = 0;
-    let capTimer = 0;
-
-    const advance = () => {
-      if (advanced) {
-        return;
+      if (arriving.length) {
+        // Fade in after the old wish has mostly faded out of the same slot.
+        setSwapIn((e) => [...e, ...arriving]);
+        later(() => setSwapIn((e) => e.filter((id) => !arriving.includes(id))), SWAP_IN_MS);
       }
-      advanced = true;
-      setFlashHold(false);
-      setKm((state) => reduceKm(state, { type: "advance", generation }));
-    };
-
-    const maybeAdvance = () => {
-      const elapsed = performance.now() - started;
-      if (firstFrameAt == null && elapsed >= KM_FLASH_MS) {
-        setFlashHold(true);
-      }
-      if (elapsed >= kmFlashAdvanceAtMs(firstFrameAt)) {
-        advance();
-      }
-    };
-
-    const markFrame = () => {
-      if (firstFrameAt == null) {
-        firstFrameAt = performance.now() - started;
-      }
-      maybeAdvance();
-    };
-
-    const startPlayback = () => {
-      if (!video) {
-        return;
-      }
-      void playKmVideo(video, !audioUnlockedRef.current, true);
-      if (typeof video.requestVideoFrameCallback === "function") {
-        video.requestVideoFrameCallback(() => markFrame());
-      }
-      video.addEventListener("playing", markFrame, { once: true });
-    };
-
-    playTimer = window.setTimeout(startPlayback, KM_FLASH_PLAY_AT_MS);
-    pollTimer = window.setInterval(maybeAdvance, 50);
-    capTimer = window.setTimeout(advance, KM_FLASH_MS + KM_FLASH_HOLD_MAX_MS);
-
-    return () => {
-      window.clearTimeout(playTimer);
-      window.clearInterval(pollTimer);
-      window.clearTimeout(capTimer);
-      video?.removeEventListener("playing", markFrame);
-      setFlashHold(false);
-    };
-  }, [km.phase, km.generation]);
+      setTick(next);
+    }, LED_ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [rotating]);
 
   useEffect(() => {
     let cancelled = false;
     let unsubscribe = () => {};
 
-    function later(fn: () => void, ms: number) {
-      const id = window.setTimeout(() => {
-        timeoutsRef.current.delete(id);
-        fn();
-      }, ms);
-      timeoutsRef.current.add(id);
-      return id;
-    }
-
-    function markEntering(ids: string[]) {
+    function markEntering(ids: string[], live: boolean) {
       if (ids.length === 0) {
         return;
       }
-      const animated = ids.filter((_, index) => shouldAnimateEntrance(index));
+      // Live arrivals from guests get the spotlight (a few at a time).
+      const room = Math.max(0, SPOTLIGHT_MAX - spotlightRef.current.length);
+      const spot = live ? ids.slice(-room) : [];
+      if (spot.length) {
+        spotlightRef.current = [...spotlightRef.current, ...spot];
+        setSpotlight(spotlightRef.current);
+        later(() => {
+          spotlightRef.current = spotlightRef.current.filter((id) => !spot.includes(id));
+          setSpotlight(spotlightRef.current);
+        }, SPOTLIGHT_MS);
+      }
+      const animated = ids
+        .filter((id) => !spot.includes(id))
+        .filter((_, index) => shouldAnimateEntrance(index));
       if (animated.length === 0) {
         return;
       }
@@ -385,7 +339,7 @@ export function SignatureWall() {
       const nextItems = mergeAdmitBatch(itemsRef.current, batch);
       itemsRef.current = nextItems;
       setItems(nextItems);
-      markEntering(batch.map((row) => row.id));
+      markEntering(batch.map((row) => row.id), true);
     }
 
     function admit(row: SignatureRow) {
@@ -430,7 +384,7 @@ export function SignatureWall() {
       seenIdsRef.current = new Set(next.map((row) => row.id));
       itemsRef.current = next;
       setItems(next);
-      markEntering(fresh);
+      markEntering(fresh, true);
     }
 
     async function start() {
@@ -478,92 +432,189 @@ export function SignatureWall() {
     };
   }, []);
 
-  const layout = useMemo(
-    () =>
-      layoutSignatures(
-        items.map((item) => item.id),
-        view.w,
-        view.h,
-        exclusions,
-      ),
-    [items, view, exclusions],
+  const visibleIds = useMemo(
+    () => pickVisible(items.map((item) => item.id), tick),
+    [items, tick],
   );
 
-  const boxById = useMemo(
-    () => new Map(layout.boxes.map((box) => [box.id, box])),
-    [layout.boxes],
+  // Fixed slots for a full wall, laid out once in PSD pixels.
+  const slotBoxes = useMemo(
+    () =>
+      layoutSignatures(
+        Array.from({ length: LED_MAX_VISIBLE }, (_, i) => `slot-${i}`),
+        STAGE_WIDTH,
+        STAGE_HEIGHT,
+        WISH_EXCLUSIONS,
+        LED_LAYOUT,
+      ).boxes,
+    [],
   );
+
+  // Layout runs in PSD pixels; the whole stage is scaled to the screen. While
+  // the wall is filling up it re-flows (pills grow/shrink to fit); once full,
+  // each wish keeps its slot so rotation never reshuffles the wall.
+  const [slotMemo, setSlotMemo] = useState({
+    ids: [] as string[],
+    slots: new Map<string, number>(),
+  });
+  let slots = slotMemo.slots;
+  if (slotMemo.ids !== visibleIds) {
+    slots =
+      visibleIds.length >= LED_MAX_VISIBLE
+        ? assignSlots(slotMemo.slots, visibleIds, LED_MAX_VISIBLE)
+        : new Map();
+    setSlotMemo({ ids: visibleIds, slots });
+  }
+
+  const boxById = useMemo(() => {
+    if (slots.size === 0 || slotBoxes.length < LED_MAX_VISIBLE) {
+      const flow = layoutSignatures(
+        visibleIds,
+        STAGE_WIDTH,
+        STAGE_HEIGHT,
+        WISH_EXCLUSIONS,
+        LED_LAYOUT,
+      );
+      return new Map(flow.boxes.map((box) => [box.id, box]));
+    }
+    const map = new Map<string, Box>();
+    for (const [id, slot] of slots) {
+      map.set(id, { ...slotBoxes[slot], id });
+    }
+    return map;
+  }, [visibleIds, slotBoxes, slots]);
+
+  useEffect(() => {
+    visibleRef.current = visibleIds;
+    boxesRef.current = boxById;
+  }, [visibleIds, boxById]);
+
   const enteringIds = useMemo(() => new Set(entering), [entering]);
-  const fullness = Math.min(1, items.length / 80);
-  const flying = km.phase === "fly";
-  const returning = km.phase === "idle" && km.generation > 0;
-  const fallbackCx = exclusions[0]
-    ? exclusions[0].left + exclusions[0].width / 2
-    : view.w / 2;
-  const fallbackCy = exclusions[0]
-    ? exclusions[0].top + exclusions[0].height / 2
-    : view.h / 2;
-  const logoCx = flyCenter?.cx ?? fallbackCx;
-  const logoCy = flyCenter?.cy ?? fallbackCy;
-  const flyTarget = kmCardFlyTarget({ cx: logoCx, cy: logoCy }, BASE_CARD_WIDTH, BASE_CARD_HEIGHT);
-  const maxFlyDist = Math.max(1, Math.hypot(view.w, view.h) / 2);
-  const wallClass = kmWallVisible(km.phase)
-    ? "wall-scene-show"
-    : "wall-scene-wait";
-  const videoClass = kmVideoVisible(km.phase)
-    ? km.phase === "flash"
-      ? "wall-scene-cut"
-      : "wall-scene-show"
-    : "wall-scene-wait";
-  const flashX = view.w > 0 ? `${(logoCx / view.w) * 100}%` : "50%";
-  const flashY = view.h > 0 ? `${(logoCy / view.h) * 100}%` : "50%";
+  const swapInIds = useMemo(() => new Set(swapIn), [swapIn]);
+  const spotIds = useMemo(() => new Set(spotlight), [spotlight]);
+  const fit = fitStage(view.w, view.h);
+  const phase: KmPhase = km.phase;
+  const flying = phase === "fly";
+  const returning = phase === "idle" && km.generation > 0;
+  const showWishes = wishWall === true;
+  const showQr = wishWall === false;
+  // Pills are gone after the fly: drop their layers so the flash stays light.
+  const pillsHidden = phase === "flash" || phase === "video";
+  const flyTarget = kmCardFlyTarget(STAR_CENTER, PILL_WIDTH, PILL_HEIGHT);
+  const maxFlyDist = Math.hypot(STAGE_WIDTH, STAGE_HEIGHT) / 2;
+  const wallClass = kmWallVisible(phase) ? "wall-scene-show" : "wall-scene-wait";
+  const rewardOn = kmRewardVisible(phase);
 
   return (
     <main
       ref={mainRef}
-      data-km-phase={km.phase}
-      data-km-fly-cx={Number(logoCx.toFixed(1))}
-      data-km-fly-cy={Number(logoCy.toFixed(1))}
-      className="relative h-dvh w-screen overflow-hidden bg-[#07122c] text-cream"
+      data-km-phase={phase}
+      data-led-stage={wishWall == null ? "loading" : showWishes ? "wishes" : "qr"}
+      className="relative h-dvh w-screen overflow-hidden bg-[#030a24] text-cream"
       style={{ ["--km-fly-ms"]: `${KM_FLY_MS}ms` } as CSSProperties}
     >
-      <div className={`wall-scene absolute inset-0 z-10 ${wallClass}`}>
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(ellipse at 50% 45%, rgba(42,109,181,0.35), transparent 42%), linear-gradient(180deg, #16325f 0%, #0b1b3f 48%, #07122c 100%)",
-          }}
-        />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/wall-ribbons.svg"
-          alt=""
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-          style={{ opacity: 0.4 + fullness * 0.5 }}
-        />
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between px-6 py-4">
-          <div>
-            <p className="text-[11px] font-medium tracking-[0.32em] text-gold uppercase">
-              {event.name}
-            </p>
-            <h1 className="font-display mt-1 text-lg font-medium text-gold-soft italic text-[#f4e4b0]">
-              {event.wallTitle}
-            </h1>
-          </div>
-          <p className="text-sm tabular-nums text-cream/45">{items.length}</p>
-        </header>
+      <div
+        className="led-stage absolute top-0 left-0 origin-top-left overflow-hidden"
+        style={{
+          width: STAGE_WIDTH,
+          height: STAGE_HEIGHT,
+          transform: `translate3d(${fit.x}px, ${fit.y}px, 0) scale(${fit.scale})`,
+          visibility: fit.scale > 0 ? "visible" : "hidden",
+        }}
+      >
+        <div className={`wall-scene absolute inset-0 z-10 ${wallClass}`}>
+          {/* eslint-disable @next/next/no-img-element */}
+          <img
+            src={event.ledBackgroundSrc}
+            alt=""
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            draggable={false}
+          />
+          <img
+            src={event.ledLightSrc}
+            alt=""
+            className="pointer-events-none absolute"
+            style={rectStyle(LIGHT_RECT)}
+            draggable={false}
+          />
 
-        {error ? (
-          <p className="relative z-20 flex h-full items-center justify-center px-8 text-center text-cream/70">
-            {error}
-          </p>
-        ) : items.length === 0 ? (
-          <p className="relative z-20 flex h-full items-center justify-center text-lg tracking-wide text-cream/35">
-            {event.wallWaiting}
-          </p>
-        ) : (
-          <div className="absolute inset-0 z-20">
+          <div
+            className={`pointer-events-none absolute rounded-full${flying ? " km-glow-pulse" : ""}`}
+            style={{
+              left: STAR_CENTER.cx - 520,
+              top: STAR_CENTER.cy - 520,
+              width: 1040,
+              height: 1040,
+              background:
+                "radial-gradient(circle, rgba(255,214,120,0.32) 0%, rgba(255,214,120,0.08) 40%, transparent 68%)",
+              opacity: showWishes ? 1 : 0,
+              transition: "opacity 0.9s ease",
+            }}
+          />
+
+          <div
+            className={`led-star absolute ${showQr ? "is-on" : "is-off"}`}
+            style={rectStyle(STAR_QR_RECT)}
+          >
+            <img
+              src={event.ledStarQrSrc}
+              alt=""
+              className="pointer-events-none h-full w-full"
+              draggable={false}
+            />
+          </div>
+          <div
+            className={`led-star led-qr absolute flex items-center justify-center rounded-[22px] bg-white ${showQr ? "is-on" : "is-off"}`}
+            style={rectStyle(QR_RECT)}
+          >
+            <QRCodeSVG value={signUrl} size={QR_RECT.width - 30} level="M" />
+          </div>
+
+          <div
+            data-km-logo
+            className={`led-star absolute ${showWishes ? "is-on" : "is-off"}`}
+            style={rectStyle(STAR_RECT)}
+          >
+            <img
+              src={event.ledStarSrc}
+              alt=""
+              className={`pointer-events-none block h-full w-full${flying ? " km-logo-pulse" : ""}`}
+              draggable={false}
+            />
+          </div>
+          {/* eslint-enable @next/next/no-img-element */}
+
+          {burst ? (
+            <div
+              key={burst}
+              className="led-burst"
+              aria-hidden
+              style={{ left: STAR_CENTER.cx - 300, top: STAR_CENTER.cy - 300 }}
+            />
+          ) : null}
+
+          <div
+            className="led-pills absolute inset-0 z-20"
+            style={{
+              // 0.001 keeps the pills painted while hidden (no first-reveal stall).
+              opacity: showWishes ? 1 : 0.001,
+              transition: showWishes ? "none" : "opacity 0.45s ease",
+              display: pillsHidden ? "none" : undefined,
+            }}
+          >
+            {ghosts.map(({ row, box }) => (
+              <article
+                key={`ghost-${row.id}`}
+                className="wish-tile wish-leave pointer-events-none"
+                style={{
+                  width: PILL_WIDTH,
+                  height: PILL_HEIGHT,
+                  transform: `translate3d(${box.left + box.width / 2 - PILL_WIDTH / 2}px, ${box.top + box.height / 2 - PILL_HEIGHT / 2}px, 0) scale(${box.scale})`,
+                }}
+              >
+                <LedWish id={row.id} message={row.message} svg={row.svg} motion={null} />
+              </article>
+            ))}
             {items.map((item) => {
               const box = boxById.get(item.id);
               if (!box) {
@@ -571,87 +622,107 @@ export function SignatureWall() {
               }
               const cx = box.left + box.width / 2;
               const cy = box.top + box.height / 2;
-              const restX = cx - BASE_CARD_WIDTH / 2;
-              const restY = cy - BASE_CARD_HEIGHT / 2;
-              const delay = kmFlyDelay(Math.hypot(cx - logoCx, cy - logoCy), maxFlyDist);
-              const flyTo = `translate3d(${flyTarget.x}px, ${flyTarget.y}px, 0) rotate(${box.rotate}deg) scale(${KM_FLY_SCALE})`;
-              const rest = `translate3d(${restX}px, ${restY}px, 0) rotate(${box.rotate}deg) scale(${box.scale})`;
+              const restX = cx - PILL_WIDTH / 2;
+              const restY = cy - PILL_HEIGHT / 2;
+              const dist = Math.hypot(cx - STAR_CENTER.cx, cy - STAR_CENTER.cy);
+              const delay = kmFlyDelay(dist, maxFlyDist);
+              const flyTo = `translate3d(${flyTarget.x}px, ${flyTarget.y}px, 0) scale(${KM_FLY_SCALE})`;
+              const rest = `translate3d(${restX}px, ${restY}px, 0) scale(${box.scale})`;
+              const spot = !flying && spotIds.has(item.id);
+              const pop = !flying && !spot && reveal > 0;
+              const motion: PillMotion = spot ? "spot" : pop ? "pop" : null;
               const motionClass = flying
                 ? " wish-tile-fly"
                 : returning
                   ? " wish-tile-return"
-                  : enteringIds.has(item.id)
-                    ? " wish-enter"
-                    : "";
+                  : !motion && swapInIds.has(item.id)
+                    ? " wish-enter wish-swap-in"
+                    : !motion && enteringIds.has(item.id)
+                      ? " wish-enter"
+                      : "";
               return (
                 <article
                   key={item.id}
+                  data-wish-id={item.id}
                   className={`wish-tile pointer-events-none${motionClass}`}
                   style={{
-                    width: BASE_CARD_WIDTH,
-                    height: BASE_CARD_HEIGHT,
+                    width: PILL_WIDTH,
+                    height: PILL_HEIGHT,
                     transform: flying && flyNow ? flyTo : rest,
                     opacity: flying && flyNow ? 0 : 1,
                     transitionDuration: flying ? `${KM_FLY_DURATION_MS}ms` : undefined,
                     transitionDelay: flying ? `${delay}ms` : undefined,
                     transitionTimingFunction: flying ? KM_EASE_IN : undefined,
-                    zIndex: 2,
+                    zIndex: spot ? 5 : 2,
                   }}
                 >
                   <div
                     className="wish-tile-inner"
-                    style={{ animationDelay: `${(box.left + box.top) % 4000}ms` }}
+                    style={{ animationDelay: `${-((box.left + box.top) % 7000)}ms` }}
                   >
-                    <WishVisual message={item.message} svg={item.svg} />
+                    <LedWish
+                      id={item.id}
+                      message={item.message}
+                      svg={item.svg}
+                      motion={motion}
+                      motionStyle={
+                        motion
+                          ? {
+                              ...fromStar(box),
+                              animationDelay: pop ? `${revealDelay(dist)}ms` : undefined,
+                            }
+                          : undefined
+                      }
+                    />
                   </div>
                 </article>
               );
             })}
           </div>
-        )}
 
-        <div
-          className={`pointer-events-none absolute top-1/2 left-1/2 z-[25] h-[38vmin] w-[38vmin] rounded-full -translate-x-1/2 -translate-y-1/2${flying ? " km-glow-pulse" : ""}`}
-          style={{
-            background: `radial-gradient(circle, rgba(232,200,114,${0.18 + fullness * 0.28}) 0%, transparent 68%)`,
-            transform: flying ? undefined : `scale(${0.92 + fullness * 0.12})`,
-          }}
-        />
-        <div
-          data-km-logo
-          className="pointer-events-none absolute top-1/2 left-1/2 z-30 aspect-square w-[min(28vmin,280px)] -translate-x-1/2 -translate-y-1/2"
-        >
-          <Emblem
-            ref={emblemRef}
-            className={`block h-full w-full max-w-none${flying ? " km-logo-pulse" : ""}`}
-          />
+          {error ? (
+            <p className="absolute bottom-6 left-8 z-30 text-2xl text-cream/70">{error}</p>
+          ) : null}
         </div>
-      </div>
 
-      <div className={`wall-scene absolute inset-0 z-20 ${videoClass}`}>
-        <video
-          ref={videoRef}
-          className="h-full w-full object-cover"
-          src={event.keyVisualSrc}
-          playsInline
-          muted
-          preload="auto"
-        />
-      </div>
-
-      {kmFlashVisible(km.phase) ? (
         <div
-          className="km-flash"
-          aria-hidden
-          data-hold={flashHold ? "true" : undefined}
+          className={`led-reward wall-scene absolute inset-0 z-20 ${rewardOn ? "wall-scene-show" : "led-reward-off"}`}
           style={
-            {
-              ["--km-flash-x"]: flashX,
-              ["--km-flash-y"]: flashY,
-            } as CSSProperties
+            phase === "flash"
+              ? { transition: `opacity 0.25s ease ${KM_FLASH_PEAK_MS}ms` }
+              : undefined
           }
-        />
-      ) : null}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={event.ledRewardSrc}
+            alt=""
+            className={`pointer-events-none h-full w-full${rewardOn ? " led-reward-in" : ""}`}
+            draggable={false}
+          />
+          {rewardOn ? (
+            <div
+              className="led-reward-glow"
+              aria-hidden
+              style={{ left: STAR_CENTER.cx - 400, top: STAR_CENTER.cy - 400 }}
+            />
+          ) : null}
+        </div>
+
+        {kmFlashVisible(phase) ? (
+          <div
+            className="led-flash"
+            aria-hidden
+            style={
+              {
+                left: STAR_CENTER.cx - 300,
+                top: STAR_CENTER.cy - 300,
+                ["--led-flash-ms"]: `${KM_FLASH_MS}ms`,
+              } as CSSProperties
+            }
+          />
+        ) : null}
+      </div>
     </main>
   );
 }
