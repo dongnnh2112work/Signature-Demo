@@ -1,27 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Be_Vietnam_Pro, Montserrat, Playfair_Display } from "next/font/google";
+// Fonts are self-hosted from npm (Fontsource, OFL) so builds never fetch
+// from Google. Each file has latin / latin-ext / vietnamese ranges; the
+// browser only downloads the ranges a page uses. Families are wired up as
+// CSS variables in globals.css.
+import "@fontsource/be-vietnam-pro/400.css";
+import "@fontsource/be-vietnam-pro/500.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import "@fontsource/be-vietnam-pro/700.css";
+// Stand-in for the PSD's "1FTV HF Gesco" on LED wish titles (see --font-wish-title).
+import "@fontsource-variable/montserrat/wght.css";
+import "@fontsource-variable/playfair-display/wght.css";
+import "@fontsource-variable/playfair-display/wght-italic.css";
 import { event } from "@/lib/event";
 import "./globals.css";
-
-const beVietnam = Be_Vietnam_Pro({
-  subsets: ["latin", "latin-ext", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-be-vietnam",
-});
-
-// Stand-in for the PSD's "1FTV HF Gesco" on LED wish titles (see --font-wish-title).
-const montserrat = Montserrat({
-  subsets: ["latin", "latin-ext", "vietnamese"],
-  weight: ["700", "800", "900"],
-  variable: "--font-montserrat",
-});
-
-const playfair = Playfair_Display({
-  subsets: ["latin", "latin-ext", "vietnamese"],
-  weight: ["500", "600", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-display",
-});
 
 export const metadata: Metadata = {
   title: `${event.name} · ${event.title}`,
@@ -40,7 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="vi"
-      className={`${beVietnam.variable} ${playfair.variable} ${montserrat.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <body className="min-h-full bg-ink font-sans text-cream">{children}</body>
     </html>
