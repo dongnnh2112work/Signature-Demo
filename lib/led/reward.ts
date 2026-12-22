@@ -13,7 +13,7 @@ export const REWARD_STYLES = {
 
 export type RewardStyle = keyof typeof REWARD_STYLES;
 
-export const DEFAULT_REWARD: RewardStyle = "gold";
+export const DEFAULT_REWARD: RewardStyle = "vortex";
 
 export function parseRewardStyle(value: string | null | undefined): RewardStyle {
   return value && Object.hasOwn(REWARD_STYLES, value) ? (value as RewardStyle) : DEFAULT_REWARD;
