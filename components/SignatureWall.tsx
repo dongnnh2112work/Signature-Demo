@@ -1,32 +1,31 @@
 "use client";
 
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { LedBeams, LedDust, LedStarGlint, LedStreakSweep } from "@/components/LedAmbient";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from "react";
+import { LedStarGlint } from "@/components/LedAmbient";
+import { LedBackdrop } from "@/components/LedBackdrop";
 import { LedEnergyStar } from "@/components/LedEnergyStar";
+import { LedRewardFx } from "@/components/LedRewardFx";
 import { LedChip, LedPill, WishAt, type WishMotion } from "@/components/LedWish";
 import { event } from "@/lib/event";
 import { subscribeKeyMoment } from "@/lib/key-moment/client";
 import {
-  KM_FLASH_MS,
-  KM_FLASH_PEAK_MS,
-  KM_FLY_DURATION_MS,
-  KM_FLY_MS,
   createKmState,
-  kmFlashVisible,
-  kmFlyDelay,
   kmPhaseDelay,
   kmRewardVisible,
-  kmWallVisible,
   reduceKm,
   type KmPhase,
 } from "@/lib/key-moment/sequence";
+import { backupRows } from "@/lib/led/backupWishes";
 import {
   ABSORB_MS,
   BURST_OUT_MS,
   BURST_SPREAD_MS,
   CHARGE_MS,
+  ENERGY_FULL_WISHES,
+  FULL_HOLD_MS,
   LED_MAX_VISIBLE,
+  LED_TARGET_WISHES,
   POP_AFTER_ABSORB_MS,
   POP_STAGGER_MS,
   RELEASE_MS,
@@ -34,6 +33,7 @@ import {
   energyLevel,
   releaseStep,
 } from "@/lib/led/energy";
+import { DEFAULT_REWARD, REWARD_STYLES, parseRewardStyle } from "@/lib/led/reward";
 import { layoutScatter, type Scatter } from "@/lib/led/scatter";
 import { EMPTY_SLOTS, layoutSlots, type SlotItem } from "@/lib/led/slots";
 import {
@@ -41,6 +41,7 @@ import {
   PILL_HEIGHT,
   PILL_WIDTH,
   QR_RECT,
+  REWARD_RECT,
   SPOTLIGHT_MAX,
   SPOTLIGHT_MS,
   STAGE_BURST_MS,
@@ -66,7 +67,7 @@ const LED_ART = [
   event.ledStarQrSrc,
   event.ledPillLeftSrc,
   event.ledPillRightSrc,
-  event.ledRewardSrc,
+  event.ledRewardBurstSrc,
 ];
 
 /** Up to this many wishes, the unleashed wall uses the full pill art. */
@@ -92,18 +93,28 @@ type Absorbing = { row: SignatureRow; box: Box; tier: number; delay: number };
 type Props = {
   /** Guest sign-in URL encoded in the QR inside the star. */
   signUrl: string;
+  /** Which way the wishes turn into +100 S-REWARD (see lib/led/reward.ts). */
+  reward?: string;
 };
 
 /**
  * The LED show, four frames switched from /admin:
  * QR → wishes charge the star → the star unleashes every wish → +100 S-REWARD.
  */
-export function SignatureWall({ signUrl }: Props) {
+export function SignatureWall({ signUrl, reward }: Props) {
+  const rewardStyle = reward ? parseRewardStyle(reward) : DEFAULT_REWARD;
+  const flyMs = REWARD_STYLES[rewardStyle].flyMs;
   const mainRef = useRef<HTMLElement>(null);
   // Start at 0 on server and client alike (no hydration mismatch); the
   // ResizeObserver reports the real size on its first callback.
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [items, setItems] = useState<SignatureRow[]>([]);
+  const [guests, setItems] = useState<SignatureRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [backupOn, setBackupOn] = useState<boolean | null>(null);
+  /** null until we know whether backup wishes are on: the star must not open at the wrong level. */
+  const [backup, setBackup] = useState<SignatureRow[] | null>(null);
+  // Real wishes first: they always get their turn before a backup one.
+  const items = useMemo(() => (backup?.length ? [...guests, ...backup] : guests), [guests, backup]);
   const [error, setError] = useState("");
   const [km, setKm] = useState(createKmState);
   const [wishWall, setWishWall] = useState<boolean | null>(null);
@@ -125,6 +136,7 @@ export function SignatureWall({ signUrl }: Props) {
 
   const seenIdsRef = useRef<Set<string>>(new Set());
   const admittedAtRef = useRef(new Map<string, number>());
+  const guestsRef = useRef<SignatureRow[]>([]);
   const itemsRef = useRef<SignatureRow[]>([]);
   const pendingRef = useRef<SignatureRow[]>([]);
   const rafRef = useRef(0);
@@ -133,6 +145,8 @@ export function SignatureWall({ signUrl }: Props) {
   const stageRef = useRef<boolean | null>(null);
   const unleashRef = useRef<boolean | null>(null);
   const openTimerRef = useRef(0);
+  /** The star has been unleashed, by the admin or by filling up. */
+  const fullRef = useRef(false);
   const releasedRef = useRef<Set<string> | null>(null);
   /** Show every wish as already in the star (page reload, or back from a later frame). */
   const catchUpRef = useRef(true);
@@ -185,6 +199,49 @@ export function SignatureWall({ signUrl }: Props) {
     itemsRef.current = items;
   }, [items]);
 
+  /** The star swallows the last wishes, flares, and lets every wish out. */
+  const unleash = useEffectEvent(() => {
+    fullRef.current = true;
+    setFullLayout(null);
+    setFull("charge");
+    setFlare(true);
+    later(() => setFlare(false), CHARGE_MS + 900);
+    openTimerRef.current = later(() => {
+      setBurstIds(new Set(itemsRef.current.map((row) => row.id)));
+      setFull("open");
+    }, CHARGE_MS);
+  });
+
+  /** Straight to the open wall, without the show (page reload). */
+  function openNow() {
+    fullRef.current = true;
+    setFullLayout(null);
+    setFull("open");
+  }
+
+  /** Back to charging. A full star empties and fills again from the first wish. */
+  function restart() {
+    window.clearTimeout(openTimerRef.current);
+    fullRef.current = false;
+    setFull("off");
+    catchUpRef.current = itemsRef.current.length < LED_TARGET_WISHES;
+    releasedRef.current = null;
+    setReleased(null);
+    setLanded(0);
+  }
+
+  useEffect(() => subscribeKeyMoment(setBackupOn, "wish_backup"), []);
+  useEffect(() => {
+    if (!loaded || backupOn === null) {
+      return;
+    }
+    const id = window.setTimeout(
+      () => setBackup(backupOn ? backupRows(guestsRef.current.length) : []),
+      0,
+    );
+    return () => window.clearTimeout(id);
+  }, [backupOn, loaded]);
+
   useEffect(
     () =>
       subscribeKeyMoment((active) => {
@@ -205,6 +262,10 @@ export function SignatureWall({ signUrl }: Props) {
           if (!active) catchUpRef.current = false;
           return;
         }
+        if (!active && fullRef.current) {
+          // The show already ran: the next one starts from an empty star.
+          restart();
+        }
         if (prev !== active) {
           setBurst((n) => n + 1);
           later(() => setBurst(0), STAGE_BURST_MS);
@@ -218,33 +279,22 @@ export function SignatureWall({ signUrl }: Props) {
       subscribeKeyMoment((active) => {
         const prev = unleashRef.current;
         unleashRef.current = active;
-        if (prev === active) {
+        if (prev === active || fullRef.current === active) {
           return;
         }
-        window.clearTimeout(openTimerRef.current);
         if (!active) {
-          setFull("off");
-          return;
+          restart();
+        } else if (prev === null) {
+          openNow();
+        } else {
+          unleash();
         }
-        catchUpRef.current = true;
-        setFullLayout(null);
-        if (prev === null) {
-          setFull("open");
-          return;
-        }
-        setFull("charge");
-        setFlare(true);
-        later(() => setFlare(false), CHARGE_MS + 900);
-        openTimerRef.current = later(() => {
-          setBurstIds(new Set(itemsRef.current.map((row) => row.id)));
-          setFull("open");
-        }, CHARGE_MS);
       }, "wish_burst"),
     [],
   );
 
   useEffect(() => {
-    const delay = kmPhaseDelay(km.phase);
+    const delay = km.phase === "fly" ? flyMs : kmPhaseDelay(km.phase);
     if (delay == null) {
       return;
     }
@@ -253,7 +303,7 @@ export function SignatureWall({ signUrl }: Props) {
       setKm((state) => reduceKm(state, { type: "advance", generation }));
     }, delay);
     return () => window.clearTimeout(id);
-  }, [km.phase, km.generation]);
+  }, [km.phase, km.generation, flyMs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,8 +320,8 @@ export function SignatureWall({ signUrl }: Props) {
       if (batch.length === 0) {
         return;
       }
-      const nextItems = mergeAdmitBatch(itemsRef.current, batch);
-      itemsRef.current = nextItems;
+      const nextItems = mergeAdmitBatch(guestsRef.current, batch);
+      guestsRef.current = nextItems;
       setItems(nextItems);
     }
 
@@ -291,8 +341,8 @@ export function SignatureWall({ signUrl }: Props) {
       seenIdsRef.current.delete(id);
       admittedAtRef.current.delete(id);
       pendingRef.current = pendingRef.current.filter((row) => row.id !== id);
-      const nextItems = itemsRef.current.filter((item) => item.id !== id);
-      itemsRef.current = nextItems;
+      const nextItems = guestsRef.current.filter((item) => item.id !== id);
+      guestsRef.current = nextItems;
       setItems(nextItems);
     }
 
@@ -308,10 +358,11 @@ export function SignatureWall({ signUrl }: Props) {
           keep.push(id);
         }
       }
-      const next = reconcileSignatureSnapshot(itemsRef.current, rows, keep);
+      const next = reconcileSignatureSnapshot(guestsRef.current, rows, keep);
       loadedRef.current = true;
+      setLoaded(true);
       seenIdsRef.current = new Set(next.map((row) => row.id));
-      itemsRef.current = next;
+      guestsRef.current = next;
       setItems(next);
     }
 
@@ -357,13 +408,16 @@ export function SignatureWall({ signUrl }: Props) {
 
   // Charging: bring waiting wishes up a few at a time. Past 20, each one sends
   // the oldest wish on the wall flying into the star and takes its place.
-  const charging = wishWall === true && full === "off" && km.phase === "idle";
+  const charging = wishWall === true && backup !== null && full === "off" && km.phase === "idle";
   useEffect(() => {
     if (!charging) {
       return;
     }
 
     function open(ids: string[]) {
+      if (catchUpRef.current && ids.length >= LED_TARGET_WISHES) {
+        openNow();
+      }
       const start = catchUpRef.current ? ids : ids.slice(0, LED_MAX_VISIBLE);
       catchUpRef.current = false;
       releasedRef.current = new Set(start);
@@ -389,14 +443,21 @@ export function SignatureWall({ signUrl }: Props) {
         resumeAt = ids.length > 0 ? Date.now() + FIRST_RELEASE_WAIT_MS : 0;
         return;
       }
+      if (!autoTimer && absorbedCount(ids.filter((id) => before.has(id)).length) >= ENERGY_FULL_WISHES) {
+        // Full: once the last wish has landed and been seen, it goes by itself.
+        autoTimer = window.setTimeout(() => unleash(), Math.max(0, ABSORB_MS + FULL_HOLD_MS - RELEASE_MS));
+      }
       const waiting = ids.filter((id) => !before.has(id));
-      if (waiting.length === 0 || Date.now() < resumeAt) {
+      if (autoTimer || waiting.length === 0 || Date.now() < resumeAt) {
         return;
       }
       const arriving = waiting.slice(0, releaseStep(waiting.length));
       const after = new Set([...before, ...arriving]);
-      const upBefore = ids.filter((id) => before.has(id)).slice(-LED_MAX_VISIBLE);
-      const upAfter = new Set(ids.filter((id) => after.has(id)).slice(-LED_MAX_VISIBLE));
+      // In order of appearance, so the oldest on screen is the one to leave.
+      const here = new Set(ids);
+      const upBefore = [...before].filter((id) => here.has(id)).slice(-LED_MAX_VISIBLE);
+      const seen = [...after].filter((id) => here.has(id));
+      const upAfter = new Set(seen.slice(-LED_MAX_VISIBLE));
       const rows = new Map(itemsRef.current.map((row) => [row.id, row]));
       const leaving = upBefore
         .filter((id) => !upAfter.has(id))
@@ -407,7 +468,7 @@ export function SignatureWall({ signUrl }: Props) {
         });
       if (leaving.length > 0) {
         const gone = new Set(leaving.map((x) => x.row.id));
-        const total = absorbedCount(after.size);
+        const total = absorbedCount(seen.length);
         setAbsorbing((prev) => [...prev, ...leaving]);
         later(() => setLanded(total), ABSORB_MS - 180);
         later(
@@ -435,10 +496,12 @@ export function SignatureWall({ signUrl }: Props) {
     }
 
     let resumeAt = 0;
+    let autoTimer = 0;
     const first = window.setTimeout(step, 0);
     const timer = window.setInterval(step, RELEASE_MS);
     return () => {
       window.clearTimeout(first);
+      window.clearTimeout(autoTimer);
       window.clearInterval(timer);
     };
   }, [charging]);
@@ -468,7 +531,8 @@ export function SignatureWall({ signUrl }: Props) {
   }, [fullOn, items]);
 
   const shown = useMemo(() => {
-    const all = released ? items.filter((row) => released.has(row.id)) : [];
+    const rows = new Map(items.map((row) => [row.id, row]));
+    const all = released ? [...released].flatMap((id) => rows.get(id) ?? []) : [];
     return { rows: all.slice(-LED_MAX_VISIBLE), absorbed: absorbedCount(all.length) };
   }, [items, released]);
 
@@ -528,21 +592,41 @@ export function SignatureWall({ signUrl }: Props) {
   const showWishes = wishWall === true;
   const showQr = wishWall === false;
   // Wishes are gone after they gather: drop their layers so the flash stays light.
+  // Mounted at take-off and kept until the frame changes (it draws nothing on reload).
+  const [fxOn, setFxOn] = useState(false);
+  if (fxOn !== (flying || (fxOn && phase !== "idle"))) setFxOn(!fxOn);
   const wishesGone = phase === "flash" || phase === "video";
   const showPills = showWishes && full !== "open" && !wishesGone;
   const showFull = showWishes && full === "open" && !wishesGone;
   const level = fullOn || phase !== "idle" ? 1 : energyLevel(Math.min(landed, shown.absorbed));
-  const wallClass = kmWallVisible(phase) ? "wall-scene-show" : "wall-scene-wait";
   const rewardOn = kmRewardVisible(phase);
   const stage = wishWall == null ? "loading" : !showWishes ? "qr" : fullOn ? `full-${full}` : "energy";
 
   const rowById = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
 
-  /** Every wish spirals into the star at Key Moment, nearest first. */
+  /** How a wish leaves for +100 S-REWARD, in step with components/LedRewardFx. */
   function gather(box: Rect): WishMotion {
     const far = starDistance(box.left + box.width / 2, box.top + box.height / 2);
-    return { name: "gather", delay: kmFlyDelay(far, 1), duration: KM_FLY_DURATION_MS };
+    if (rewardStyle === "gold") {
+      return { name: "crumble", delay: far * 450, duration: 900 };
+    }
+    if (rewardStyle === "beams") {
+      const wave = Math.floor(((box.left * 7 + box.top * 13) % 100) / 14.3);
+      return { name: "shoot", delay: (wave / 7) * (flyMs - 1100), duration: 620 };
+    }
+    return { name: "vortex", delay: far * 500, duration: flyMs - 950 };
   }
+
+  const flyBoxes: readonly Rect[] = full === "open" ? (fullLayout?.boxes ?? []) : slots.boxes;
+  const look = useMemo(
+    () => ({
+      energy: rewardOn ? 1 : showWishes ? level : 0,
+      // Softer behind the open wall, so the wishes stay easy to read.
+      aura: rewardOn || (full === "open" && !flying) ? 0.45 : showWishes ? 1 : 0,
+      boost: full === "charge" ? 0.6 : flying ? 0.6 : rewardOn ? 0.35 : 0,
+    }),
+    [rewardOn, showWishes, level, full, flying],
+  );
 
   return (
     <main
@@ -550,7 +634,7 @@ export function SignatureWall({ signUrl }: Props) {
       data-km-phase={phase}
       data-led-stage={stage}
       className="relative h-dvh w-screen overflow-hidden bg-[#030a24] text-cream"
-      style={{ ["--km-fly-ms"]: `${KM_FLY_MS}ms`, ["--charge-ms"]: `${CHARGE_MS}ms` } as CSSProperties}
+      style={{ ["--km-fly-ms"]: `${flyMs}ms`, ["--charge-ms"]: `${CHARGE_MS}ms` } as CSSProperties}
     >
       <div
         className="led-stage absolute top-0 left-0 origin-top-left overflow-hidden"
@@ -561,7 +645,7 @@ export function SignatureWall({ signUrl }: Props) {
           visibility: fit.scale > 0 ? "visible" : "hidden",
         }}
       >
-        <div className={`wall-scene absolute inset-0 z-10 ${wallClass}`}>
+        <div className="absolute inset-0 z-10">
           {/* eslint-disable @next/next/no-img-element */}
           <img
             src={event.ledBackgroundSrc}
@@ -569,30 +653,14 @@ export function SignatureWall({ signUrl }: Props) {
             className="pointer-events-none absolute inset-0 h-full w-full"
             draggable={false}
           />
-          <LedBeams />
           <img
             src={event.ledLightSrc}
             alt=""
-            className="led-light pointer-events-none absolute"
+            className="pointer-events-none absolute"
             style={rectStyle(LIGHT_RECT)}
             draggable={false}
           />
-          <LedStreakSweep src={event.ledLightSrc} />
-          <LedDust />
-
-          <div
-            className={`pointer-events-none absolute rounded-full${flying ? " km-glow-pulse" : full === "charge" ? " led-glow-charge" : " led-glow-breathe"}`}
-            style={{
-              left: STAR_CENTER.cx - 520,
-              top: STAR_CENTER.cy - 520,
-              width: 1040,
-              height: 1040,
-              background:
-                "radial-gradient(circle, rgba(255,214,120,0.32) 0%, rgba(255,214,120,0.08) 40%, transparent 68%)",
-              opacity: showWishes ? 0.35 + 0.65 * level : 0.7,
-              transition: "opacity 0.9s ease",
-            }}
-          />
+          <LedBackdrop look={look} scale={fit.scale} />
 
           <div
             className={`led-star absolute ${showQr ? "is-on" : "is-off"}`}
@@ -614,9 +682,9 @@ export function SignatureWall({ signUrl }: Props) {
           </div>
 
           <LedEnergyStar
-            on={showWishes}
+            on={showWishes && !rewardOn}
             level={level}
-            mode={flying ? "fly" : full === "charge" ? "charge" : "idle"}
+            mode={flying ? rewardStyle : full === "charge" ? "charge" : "idle"}
           />
           {/* eslint-enable @next/next/no-img-element */}
 
@@ -713,49 +781,35 @@ export function SignatureWall({ signUrl }: Props) {
             </div>
           ) : null}
 
-          {full === "charge" || (flying && showWishes) ? <GatheringSparks /> : null}
+          {full === "charge" ? <GatheringSparks /> : null}
 
           {error ? (
             <p className="absolute bottom-6 left-8 z-30 text-2xl text-cream/70">{error}</p>
           ) : null}
         </div>
 
-        <div
-          className={`led-reward wall-scene absolute inset-0 z-20 ${rewardOn ? "wall-scene-show" : "led-reward-off"}`}
-          style={
-            phase === "flash"
-              ? { transition: `opacity 0.25s ease ${KM_FLASH_PEAK_MS}ms` }
-              : undefined
-          }
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={event.ledRewardSrc}
-            alt=""
-            className={`pointer-events-none h-full w-full${rewardOn ? " led-reward-in" : ""}`}
-            draggable={false}
-          />
-          {rewardOn ? (
-            <div
-              className="led-reward-glow"
-              aria-hidden
-              style={{ left: STAR_CENTER.cx - 400, top: STAR_CENTER.cy - 400 }}
+        {rewardOn ? (
+          <div className={`led-reward absolute inset-0 z-20 led-reward-${phase === "crossfade" ? "fade" : rewardStyle}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={event.ledRewardBurstSrc}
+              alt=""
+              className="led-reward-idle pointer-events-none absolute"
+              style={rectStyle(REWARD_RECT)}
+              draggable={false}
             />
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
-        {kmFlashVisible(phase) || flare ? (
+        {flying || fxOn ? (
+          <LedRewardFx key={km.generation} style={rewardStyle} from={flyBoxes} scale={fit.scale} />
+        ) : null}
+
+        {flare ? (
           <div
-            key={kmFlashVisible(phase) ? "flash" : "flare"}
-            className={kmFlashVisible(phase) ? "led-flash" : "led-flash led-flare"}
+            className="led-flash led-flare"
             aria-hidden
-            style={
-              {
-                left: STAR_CENTER.cx - 300,
-                top: STAR_CENTER.cy - 300,
-                ["--led-flash-ms"]: `${KM_FLASH_MS}ms`,
-              } as CSSProperties
-            }
+            style={{ left: STAR_CENTER.cx - 300, top: STAR_CENTER.cy - 300 }}
           />
         ) : null}
       </div>

@@ -118,95 +118,6 @@ body {
   right: 6px;
 }
 
-.wall-scene {
-  transition: opacity 0.72s ease;
-}
-
-.wall-scene-show {
-  opacity: 1;
-}
-
-.wall-scene-wait {
-  opacity: 0;
-}
-
-.wall-scene-cut {
-  opacity: 1;
-  transition: none;
-}
-
-.km-logo-pulse {
-  transform-origin: center center;
-  animation: km-logo-pulse var(--km-fly-ms, 2444ms) cubic-bezier(0.7, 0, 1, 0.15) both;
-}
-
-@keyframes km-logo-pulse {
-  0% {
-    transform: scale(1);
-  }
-  60% {
-    transform: scale(1.08);
-  }
-  100% {
-    transform: scale(1.24);
-  }
-}
-
-.km-glow-pulse {
-  transform-origin: center center;
-  animation: km-glow-pulse var(--km-fly-ms, 2444ms) cubic-bezier(0.7, 0, 1, 0.15) both;
-}
-
-@keyframes km-glow-pulse {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.45;
-  }
-  100% {
-    transform: scale(1.5);
-    opacity: 1;
-  }
-}
-
-.km-flash[data-hold="true"] {
-  animation: none;
-  opacity: 1;
-  transform: scale(1.18);
-}
-
-.km-flash {
-  position: absolute;
-  inset: -30%;
-  z-index: 50;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at var(--km-flash-x, 50%) var(--km-flash-y, 50%),
-    #ffffff 0%,
-    #fff6d4 12%,
-    rgba(232, 200, 114, 0.95) 32%,
-    rgba(255, 255, 255, 0.55) 52%,
-    transparent 70%
-  );
-  transform-origin: var(--km-flash-x, 50%) var(--km-flash-y, 50%);
-  will-change: transform, opacity;
-  animation: km-flash 820ms ease-out both;
-}
-
-@keyframes km-flash {
-  0% {
-    opacity: 0.9;
-    transform: scale(0.18);
-  }
-  34% {
-    opacity: 1;
-    transform: scale(1.18);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.55);
-  }
-}
-
 .wall-star {
   transform: translate3d(-50%, -50%, 0);
   filter: none;
@@ -253,200 +164,6 @@ body {
   transition:
     opacity 0.45s ease-out 0.3s,
     transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s;
-}
-
-/* ---------- Ambient background motion (components/LedAmbient.tsx) ----------
-   Slow, so the idle QR and the wish wall never look frozen. Only transform
-   and opacity animate: the GPU composites it all at 60 fps. */
-
-/* Spotlight beams swaying from the top centre. */
-.led-beam {
-  position: absolute;
-  top: -60px;
-  height: 1000px;
-  transform-origin: 50% 0;
-  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
-  background: linear-gradient(
-    180deg,
-    rgba(170, 210, 255, 0.5) 0%,
-    rgba(120, 170, 255, 0.16) 45%,
-    rgba(120, 170, 255, 0) 85%
-  );
-  opacity: var(--beam-o, 0.5);
-  transform: rotate(var(--beam-a, 0deg));
-  animation: led-beam-sway ease-in-out infinite alternate;
-  will-change: transform, opacity;
-}
-
-@keyframes led-beam-sway {
-  0% {
-    transform: rotate(calc(var(--beam-a, 0deg) - 6deg));
-    opacity: calc(var(--beam-o, 0.5) * 0.55);
-  }
-  100% {
-    transform: rotate(calc(var(--beam-a, 0deg) + 6deg));
-    opacity: var(--beam-o, 0.5);
-  }
-}
-
-/* The gold streaks breathe a little. */
-.led-light {
-  animation: led-light-breathe 6s ease-in-out infinite alternate;
-  will-change: opacity;
-}
-
-@keyframes led-light-breathe {
-  from {
-    opacity: 0.78;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* A bright band runs along the streaks, from both wings toward the star. */
-.led-sweep {
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  overflow: hidden;
-}
-
-.led-sweep-band {
-  position: absolute;
-  top: 0;
-  width: 760px;
-  height: 100%;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 246, 214, 0) 0%,
-    rgba(255, 246, 214, 0.95) 50%,
-    rgba(255, 246, 214, 0) 100%
-  );
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: 7s cubic-bezier(0.45, 0, 0.3, 1) infinite;
-}
-
-.led-sweep-left {
-  left: -760px;
-  animation-name: led-sweep-left;
-}
-
-.led-sweep-right {
-  left: 100%;
-  animation-name: led-sweep-right;
-}
-
-@keyframes led-sweep-left {
-  0% {
-    transform: translate3d(0, 0, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 1;
-  }
-  52% {
-    opacity: 1;
-  }
-  62%,
-  100% {
-    transform: translate3d(2350px, 0, 0);
-    opacity: 0;
-  }
-}
-
-@keyframes led-sweep-right {
-  0% {
-    transform: translate3d(0, 0, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 1;
-  }
-  52% {
-    opacity: 1;
-  }
-  62%,
-  100% {
-    transform: translate3d(-2350px, 0, 0);
-    opacity: 0;
-  }
-}
-
-/* Gold dust rising from the ribbons and podium. */
-.led-sparkle {
-  position: absolute;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    #fffbe8 0%,
-    #ffe08a 30%,
-    rgba(255, 196, 80, 0.45) 55%,
-    rgba(255, 196, 80, 0) 72%
-  );
-  opacity: 0;
-  animation: led-sparkle linear infinite;
-  will-change: transform, opacity;
-}
-
-@keyframes led-sparkle {
-  0% {
-    transform: translate3d(0, 0, 0) scale(0.5);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  70% {
-    opacity: 0.85;
-  }
-  100% {
-    transform: translate3d(var(--dx, 0), var(--rise, -300px), 0) scale(1.1);
-    opacity: 0;
-  }
-}
-
-/* Little four-point stars blinking in the sky. */
-.led-twinkle {
-  position: absolute;
-  background:
-    radial-gradient(circle, #fffef4 0%, rgba(255, 236, 170, 0.9) 12%, rgba(255, 220, 140, 0) 40%),
-    linear-gradient(90deg, rgba(255, 240, 190, 0) 0%, rgba(255, 244, 200, 0.95) 50%, rgba(255, 240, 190, 0) 100%)
-      center / 100% 8% no-repeat,
-    linear-gradient(180deg, rgba(255, 240, 190, 0) 0%, rgba(255, 244, 200, 0.95) 50%, rgba(255, 240, 190, 0) 100%)
-      center / 8% 100% no-repeat;
-  opacity: 0;
-  animation: led-twinkle ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-@keyframes led-twinkle {
-  0%,
-  100% {
-    transform: scale(0.3) rotate(0deg);
-    opacity: 0;
-  }
-  50% {
-    transform: scale(1) rotate(45deg);
-    opacity: 1;
-  }
-}
-
-/* The glow behind the star breathes slowly. */
-.led-glow-breathe {
-  animation: led-glow-breathe 4.5s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-@keyframes led-glow-breathe {
-  from {
-    transform: scale(0.9);
-  }
-  to {
-    transform: scale(1.08);
-  }
 }
 
 /* A glint crosses the star now and then, clipped to the star's shape. */
@@ -804,19 +521,6 @@ body {
   }
 }
 
-.led-glow-charge {
-  animation: led-glow-charge var(--charge-ms, 1300ms) cubic-bezier(0.6, 0, 1, 0.5) both;
-}
-
-@keyframes led-glow-charge {
-  from {
-    transform: scale(0.9);
-  }
-  to {
-    transform: scale(1.7);
-  }
-}
-
 .led-spark-in {
   position: absolute;
   border-radius: 50%;
@@ -990,56 +694,288 @@ body {
   }
 }
 
-/* +100 reveal: transform/opacity only (no filter on a 3584×896 layer). */
-.led-reward {
-  will-change: opacity;
+/* ---------- +100 S-REWARD ----------
+   One look per style in lib/led/reward.ts; light and particles come from
+   components/LedRewardFx.tsx and share the same clock (--km-fly-ms). */
+.led-m-vortex {
+  animation: led-vortex 3s linear both;
 }
 
-.led-reward-off {
-  opacity: 0;
-  transition: opacity 0.6s ease;
-}
-
-.led-reward-in {
-  transform-origin: 50% 47%;
-  will-change: transform;
-  animation: led-reward-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes led-reward-in {
-  from {
-    transform: scale(1.08);
+@keyframes led-vortex {
+  0% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
   }
-  to {
+  12% {
+    transform: rotate(-1deg) scale(1.03);
+  }
+  35% {
+    transform: rotate(3deg) scale(0.86);
+  }
+  55% {
+    transform: rotate(14deg) scale(0.6);
+  }
+  72% {
+    opacity: 0.8;
+    transform: rotate(55deg) scale(0.34);
+  }
+  80% {
+    opacity: 0;
+    transform: rotate(100deg) scale(0.22);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(330deg) scale(0.02);
+  }
+}
+
+.led-m-shoot {
+  animation: led-shoot 0.62s cubic-bezier(0.7, 0, 0.95, 0.4) both;
+}
+
+@keyframes led-shoot {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.02);
+  }
+}
+
+.led-m-crumble {
+  animation: led-crumble 0.9s ease-in both;
+}
+
+@keyframes led-crumble {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* The star trembles, then collapses to a point of light. */
+.led-star-vortex {
+  animation: led-star-vortex var(--km-fly-ms) linear both;
+}
+
+@keyframes led-star-vortex {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(0.92) rotate(6deg);
+  }
+  70% {
+    transform: scale(0.8) rotate(24deg);
+  }
+  80% {
+    transform: scale(0.72) rotate(60deg);
+    opacity: 1;
+  }
+  89% {
+    transform: scale(0.02) rotate(300deg);
+    opacity: 1;
+  }
+  90%,
+  100% {
+    transform: scale(0) rotate(300deg);
+    opacity: 0;
+  }
+}
+
+/* The star swells with every wave that hits it. */
+.led-star-beams {
+  animation: led-star-beams var(--km-fly-ms) ease-out both;
+}
+
+@keyframes led-star-beams {
+  0%,
+  14% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(1.07) rotate(-1deg);
+  }
+  28% {
+    transform: scale(1.03);
+  }
+  32% {
+    transform: scale(1.11) rotate(1deg);
+  }
+  42% {
+    transform: scale(1.06);
+  }
+  46% {
+    transform: scale(1.15) rotate(-1.5deg);
+  }
+  54% {
+    transform: scale(1.1);
+  }
+  58% {
+    transform: scale(1.2) rotate(1.5deg);
+  }
+  66% {
+    transform: scale(1.15) rotate(-2deg);
+  }
+  72% {
+    transform: scale(1.25) rotate(2deg);
+  }
+  78% {
+    transform: scale(1.2) rotate(-2deg);
+  }
+  84% {
+    transform: scale(1.3) rotate(2deg);
+  }
+  90% {
+    transform: scale(1.27) rotate(-2.5deg);
+  }
+  95% {
+    transform: scale(1.36) rotate(2deg);
+  }
+  100% {
+    transform: scale(1.5);
+  }
+}
+
+/* The star gives itself to the gold dust. */
+.led-star-gold {
+  animation: led-star-gold var(--km-fly-ms) ease-in both;
+}
+
+@keyframes led-star-gold {
+  0%,
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(1.06);
+  }
+  46%,
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.led-reward {
+  transform-origin: 50% 47%;
+  will-change: transform, opacity;
+}
+
+/* Blown out of the point of light. */
+.led-reward-vortex {
+  animation: led-reward-vortex 0.95s linear both;
+}
+
+@keyframes led-reward-vortex {
+  0% {
+    transform: scale(0.05);
+    animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1);
+  }
+  38% {
+    transform: scale(1.22);
+    animation-timing-function: ease-in-out;
+  }
+  62% {
+    transform: scale(0.95);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: scale(1.02);
+  }
+  100% {
     transform: scale(1);
   }
 }
 
-/* Light bloom over the reward that fades out (replaces brightness()). */
-.led-reward-glow {
-  position: absolute;
-  width: 800px;
-  height: 800px;
-  pointer-events: none;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(255, 236, 180, 0.55) 35%,
-    rgba(255, 220, 140, 0) 70%
-  );
-  will-change: transform, opacity;
-  animation: led-reward-glow 1.4s ease-out both;
+/* Slams down from in front of the wall, and the wall shakes. */
+.led-reward-beams {
+  animation: led-reward-beams 0.9s linear both;
 }
 
-@keyframes led-reward-glow {
-  from {
-    opacity: 1;
-    transform: scale(0.9);
-  }
-  to {
+@keyframes led-reward-beams {
+  0% {
     opacity: 0;
-    transform: scale(1.5);
+    transform: scale(3.4);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  38% {
+    transform: translate(-16px, 9px) scale(1.03);
+  }
+  47% {
+    transform: translate(13px, -8px) scale(0.99);
+  }
+  57% {
+    transform: translate(-9px, -5px) scale(1.01);
+  }
+  70% {
+    transform: translate(5px, 3px) scale(1);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Already built out of gold: it only has to turn solid and punch. */
+.led-reward-gold {
+  animation: led-reward-gold 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@keyframes led-reward-gold {
+  0% {
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.14);
+  }
+  60% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.led-reward-fade {
+  animation: led-reward-fade 0.7s ease both;
+}
+
+@keyframes led-reward-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.led-reward-idle {
+  transform-origin: 50% 47%;
+  animation: led-reward-idle 3.2s ease-in-out 1.2s infinite alternate;
+}
+
+@keyframes led-reward-idle {
+  to {
+    transform: scale(1.03);
   }
 }
 
@@ -1091,11 +1027,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .km-logo-pulse,
-  .km-glow-pulse,
-  .km-flash,
-  .led-reward-in,
-  .led-reward-glow,
   .led-flash,
   .led-burst,
   .led-m-pop,
@@ -1104,20 +1035,18 @@ body {
   .led-m-absorb,
   .led-m-gather,
   .led-m-out,
+  .led-m-vortex,
+  .led-m-shoot,
+  .led-m-crumble,
+  .led-reward,
+  .led-reward-idle,
   .led-float,
   .led-star-outline,
   .led-star-charge,
-  .led-glow-charge,
   .led-wave,
   .led-hit,
   .led-spark-in,
   .lantern-sway,
-  .led-beam,
-  .led-light,
-  .led-sweep-band,
-  .led-sparkle,
-  .led-twinkle,
-  .led-glow-breathe,
   .led-glint-band {
     animation: none;
   }
@@ -1133,7 +1062,4 @@ body {
     transition: none;
   }
 
-  .wall-scene {
-    transition: opacity 0.72s ease;
-  }
 }

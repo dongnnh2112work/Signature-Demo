@@ -58,7 +58,12 @@ export const event = {
   adminStageTitle: "Màn LED",
   adminStageNow: "Đang chiếu",
   adminEnergy: "Năng lượng ngôi sao",
-  adminEnergyFull: "Ngôi sao đã đầy, có thể bung lời chúc.",
+  adminEnergyFull: "Đủ lời chúc. Ngôi sao nạp nốt rồi tự bung, không cần bấm nút.",
+  adminBackup: "Dùng lời chúc backup",
+  adminBackupOff: "Tắt backup",
+  adminBackupOn: "lời backup",
+  adminBackupConfirm: "Thêm lời chúc soạn sẵn để nạp đầy ngôi sao? Số lời sẽ thêm:",
+  adminBackupOffConfirm: "Bỏ các lời chúc backup khỏi màn LED?",
   adminSteps: {
     qr: {
       name: "Mã QR",
@@ -68,15 +73,15 @@ export const event = {
     },
     energy: {
       name: "Nạp năng lượng",
-      hint: "Hiện 20 lời chúc, lời cũ bay vào ngôi sao",
+      hint: "Hiện 20 lời chúc, lời cũ bay vào sao. Đầy thì tự bung",
       action: "Nạp năng lượng",
       confirm: "Chuyển màn LED sang nạp năng lượng cho ngôi sao?",
     },
     full: {
       name: "Bung lời chúc",
-      hint: "Ngôi sao loé sáng, bung ra tất cả lời chúc",
-      action: "Bung tất cả lời chúc",
-      confirm: "Cho ngôi sao loé sáng và bung ra tất cả lời chúc?",
+      hint: "Tự chạy khi sao đầy. Bấm nếu muốn bung sớm",
+      action: "Bung sớm",
+      confirm: "Bung tất cả lời chúc ngay, không đợi ngôi sao đầy?",
     },
     reward: {
       name: "+100 S-REWARD",
@@ -92,7 +97,7 @@ export const event = {
   ledStarQrSrc: "/led/star-qr.webp",
   ledPillLeftSrc: "/led/pill-left.webp",
   ledPillRightSrc: "/led/pill-right.webp",
-  ledRewardSrc: "/led/reward.jpg",
+  ledRewardBurstSrc: "/led/reward-burst.webp",
   emblemSrc: "/emblem.svg",
   thanksDownload: "Tải SVG",
   thanksDownloadPng: "Tải PNG",

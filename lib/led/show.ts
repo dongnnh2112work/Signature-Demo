@@ -20,8 +20,14 @@ export function flagChanges(flags: LedFlags, to: LedStep): [EventFlag, boolean][
   const want: LedFlags =
     to === "reward"
       ? { ...flags, wish_wall: true, key_moment: true }
-      : { wish_wall: to !== "qr", wish_burst: to === "full", key_moment: false };
-  return (["wish_wall", "wish_burst", "key_moment"] as const)
+      : {
+          wish_wall: to !== "qr",
+          wish_burst: to === "full",
+          // Back to the QR is a fresh start: guests fill the star again.
+          wish_backup: to !== "qr" && flags.wish_backup,
+          key_moment: false,
+        };
+  return (["wish_wall", "wish_burst", "wish_backup", "key_moment"] as const)
     .filter((flag) => flags[flag] !== want[flag])
     .map((flag) => [flag, want[flag]]);
 }

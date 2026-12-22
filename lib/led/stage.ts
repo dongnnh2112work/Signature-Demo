@@ -17,6 +17,9 @@ export const QR_RECT: Rect = { left: 1681, top: 335, width: 221, height: 221 };
 /** light-kv.webp: the gold light streaks laid over the ribbons. */
 export const LIGHT_RECT: Rect = { left: 0, top: 213, width: 3584, height: 652 };
 
+/** reward-burst.webp: the +100 S-REWARD art, cut out softly from the Frame 3 PSD. */
+export const REWARD_RECT: Rect = { left: 896, top: 0, width: 1792, height: 896 };
+
 /** Where wishes fly to at Key Moment: the centre of the S star. */
 export const STAR_CENTER = {
   cx: STAR_RECT.left + STAR_RECT.width / 2,

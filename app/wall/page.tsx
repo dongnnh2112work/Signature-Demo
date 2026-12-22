@@ -10,8 +10,11 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function WallPage() {
+type Props = { searchParams: Promise<{ reward?: string | string[] }> };
+
+export default async function WallPage({ searchParams }: Props) {
+  const { reward } = await searchParams;
   const origin = await getAppOrigin();
 
-  return <SignatureWall signUrl={`${origin}/sign`} />;
+  return <SignatureWall signUrl={`${origin}/sign`} reward={typeof reward === "string" ? reward : undefined} />;
 }

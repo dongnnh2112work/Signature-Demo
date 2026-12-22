@@ -7,8 +7,8 @@ import { FestiveBackdrop } from "@/components/FestiveBackdrop";
 import { WishBanner } from "@/components/WishBanner";
 import { event } from "@/lib/event";
 import { setKeyMoment, subscribeKeyMoment } from "@/lib/key-moment/client";
-import type { EventFlag } from "@/lib/key-moment/flags";
-import { ENERGY_FULL_WISHES, LED_MAX_VISIBLE, absorbedCount, energyLevel } from "@/lib/led/energy";
+import { EVENT_FLAGS, type EventFlag } from "@/lib/key-moment/flags";
+import { LED_TARGET_WISHES, absorbedCount, energyLevel } from "@/lib/led/energy";
 import { LED_STEPS, flagChanges, nextStep, stepFromFlags, type LedFlags, type LedStep } from "@/lib/led/show";
 import {
   clearSignatures,
@@ -46,8 +46,9 @@ export function AdminDesk() {
     key_moment: false,
     wish_wall: false,
     wish_burst: false,
+    wish_backup: false,
   });
-  const [confirm, setConfirm] = useState<"clear" | LedStep | null>(null);
+  const [confirm, setConfirm] = useState<"clear" | "backup" | LedStep | null>(null);
   const [stageBusy, setStageBusy] = useState(false);
   const stageInflightRef = useRef(false);
   const [canDelete, setCanDelete] = useState(false);
@@ -70,7 +71,7 @@ export function AdminDesk() {
     if (!authed) {
       return;
     }
-    const stops = (["wish_wall", "wish_burst", "key_moment"] as const).map((flag: EventFlag) =>
+    const stops = EVENT_FLAGS.map((flag: EventFlag) =>
       subscribeKeyMoment((active) => {
         if (stageInflightRef.current || ignorePollRef.current) {
           return;
@@ -161,7 +162,7 @@ export function AdminDesk() {
     }
   }
 
-  async function goToStep(to: LedStep) {
+  async function writeFlags(changes: [EventFlag, boolean][]) {
     if (stageInflightRef.current) {
       return;
     }
@@ -169,7 +170,7 @@ export function AdminDesk() {
     setStageBusy(true);
     setActionError("");
     try {
-      for (const [flag, active] of flagChanges(flags, to)) {
+      for (const [flag, active] of changes) {
         await setKeyMoment(active, flag);
         setFlags((prev) => ({ ...prev, [flag]: active }));
       }
@@ -191,6 +192,9 @@ export function AdminDesk() {
     try {
       await clearSignatures();
       setRows([]);
+      if (flags.wish_backup) {
+        await writeFlags([["wish_backup", false]]);
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : event.adminActionError);
     } finally {
@@ -249,9 +253,13 @@ export function AdminDesk() {
     );
   }
 
-  const step = stepFromFlags(flags);
+  // The LED tops itself up with backup wishes, and unleashes by itself once full.
+  const backup = flags.wish_backup ? Math.max(0, LED_TARGET_WISHES - rows.length) : 0;
+  const missing = Math.max(0, LED_TARGET_WISHES - rows.length);
+  const energy = energyLevel(absorbedCount(rows.length + backup));
+  const flagStep = stepFromFlags(flags);
+  const step = flagStep === "energy" && energy >= 1 ? "full" : flagStep;
   const upNext = nextStep(step);
-  const energy = energyLevel(absorbedCount(rows.length));
 
   return (
     <FestiveBackdrop className="min-h-dvh">
@@ -339,7 +347,7 @@ export function AdminDesk() {
                   data-led-goto={id}
                   aria-current={id === step ? "step" : undefined}
                   onClick={() => setConfirm(id)}
-                  disabled={stageBusy || id === step}
+                  disabled={stageBusy || id === step || id === flagStep}
                   className={`flex h-full w-full flex-col rounded-xl border px-3 py-3 text-left ${
                     id === step
                       ? "border-gold bg-gold/20"
@@ -359,15 +367,29 @@ export function AdminDesk() {
             <div className="flex justify-between text-sm text-cream/70">
               <span>{event.adminEnergy}</span>
               <span data-energy-percent className="tabular-nums">
-                {Math.floor(energy * 100)}% ({rows.length}/{LED_MAX_VISIBLE + ENERGY_FULL_WISHES})
+                {Math.floor(energy * 100)}% ({rows.length}
+                {backup > 0 ? ` + ${backup} ${event.adminBackupOn}` : ""}/{LED_TARGET_WISHES})
               </span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/40">
               <div className="h-full rounded-full bg-gold" style={{ width: `${energy * 100}%` }} />
             </div>
-            {energy >= 1 && step === "energy" ? (
-              <p className="mt-2 text-sm text-gold">{event.adminEnergyFull}</p>
-            ) : null}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-gold">
+                {flagStep === "energy" && energy >= 1 ? event.adminEnergyFull : ""}
+              </p>
+              {flags.wish_backup || (flagStep === "energy" && missing > 0) ? (
+                <button
+                  type="button"
+                  data-led-backup
+                  onClick={() => setConfirm("backup")}
+                  disabled={stageBusy}
+                  className="h-10 rounded-full border border-gold/60 px-4 text-sm text-[#f4e4b0] disabled:opacity-40"
+                >
+                  {flags.wish_backup ? event.adminBackupOff : event.adminBackup}
+                </button>
+              ) : null}
+            </div>
           </div>
         </section>
 
@@ -453,10 +475,22 @@ export function AdminDesk() {
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
-            void goToStep(id);
+            void writeFlags(flagChanges(flags, id));
           }}
         />
       ))}
+      <ConfirmDialog
+        open={confirm === "backup"}
+        title={event.adminStageTitle}
+        body={flags.wish_backup ? event.adminBackupOffConfirm : `${event.adminBackupConfirm} ${missing}.`}
+        confirmLabel={event.adminConfirm}
+        cancelLabel={event.adminCancel}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          void writeFlags([["wish_backup", !flags.wish_backup]]);
+        }}
+      />
       <ConfirmDialog
         open={confirm === "clear"}
         title={event.adminClear}

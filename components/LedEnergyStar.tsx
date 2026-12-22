@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { LedStarGlint } from "@/components/LedAmbient";
 import { event } from "@/lib/event";
+import type { RewardStyle } from "@/lib/led/reward";
 import { STAR_RECT } from "@/lib/led/stage";
 
 /**
@@ -15,7 +16,7 @@ export function LedEnergyStar({
   on: boolean;
   /** 0 = outline only, 1 = the full star. */
   level: number;
-  mode: "idle" | "charge" | "fly";
+  mode: "idle" | "charge" | RewardStyle;
 }) {
   const down = `${((1 - level) * 100).toFixed(2)}%`;
   const up = `${((level - 1) * 100).toFixed(2)}%`;
@@ -32,7 +33,7 @@ export function LedEnergyStar({
     >
       <div
         className={`led-energy absolute inset-0${
-          mode === "charge" ? " led-star-charge" : mode === "fly" ? " km-logo-pulse" : ""
+          mode === "idle" ? "" : ` led-star-${mode}`
         }`}
       >
         {/* eslint-disable @next/next/no-img-element */}

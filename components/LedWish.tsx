@@ -58,7 +58,7 @@ export function LedChip({ row, scale }: { row: SignatureRow; scale: number }) {
 }
 
 export type WishMotion = {
-  name: "pop" | "spot" | "out" | "gather" | "absorb";
+  name: "pop" | "spot" | "out" | "gather" | "absorb" | "vortex" | "shoot" | "crumble";
   delay: number;
   duration?: number;
 };
@@ -82,7 +82,7 @@ export function WishAt({
   id?: string;
   children: React.ReactNode;
 }) {
-  const starwards = motion && motion.name !== "pop" && motion.name !== "spot";
+  const starwards = motion && motion.name !== "pop" && motion.name !== "spot" && motion.name !== "crumble";
   return (
     <article
       data-wish-id={id}
