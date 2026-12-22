@@ -7,16 +7,14 @@ import { FestiveBackdrop } from "@/components/FestiveBackdrop";
 import { WishBanner } from "@/components/WishBanner";
 import { event } from "@/lib/event";
 import { setKeyMoment, subscribeKeyMoment } from "@/lib/key-moment/client";
-import {
-  canSubmitKeyMoment,
-  confirmDialogInitialFocus,
-  keyMomentPrompt,
-  nextKeyMomentState,
-} from "@/lib/key-moment/safety";
+import type { EventFlag } from "@/lib/key-moment/flags";
+import { ENERGY_FULL_WISHES, LED_MAX_VISIBLE, absorbedCount, energyLevel } from "@/lib/led/energy";
+import { LED_STEPS, flagChanges, nextStep, stepFromFlags, type LedFlags, type LedStep } from "@/lib/led/show";
 import {
   clearSignatures,
   deleteSignature,
   listSignatures,
+  subscribeSignatures,
 } from "@/lib/signatures/client";
 import type { SignatureRow } from "@/lib/supabase/types";
 import {
@@ -44,18 +42,18 @@ export function AdminDesk() {
   const [rows, setRows] = useState<SignatureRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
-  const [keyMoment, setKeyMomentOn] = useState(false);
-  const [keyMomentBusy, setKeyMomentBusy] = useState(false);
-  const [confirm, setConfirm] = useState<
-    "key" | "key-off" | "clear" | "stage-wishes" | "stage-qr" | null
-  >(null);
-  const [wishWall, setWishWallOn] = useState(false);
+  const [flags, setFlags] = useState<LedFlags>({
+    key_moment: false,
+    wish_wall: false,
+    wish_burst: false,
+  });
+  const [confirm, setConfirm] = useState<"clear" | LedStep | null>(null);
   const [stageBusy, setStageBusy] = useState(false);
-  const ignoreStagePollUntilRef = useRef(0);
-  const keyMomentInflightRef = useRef(false);
+  const stageInflightRef = useRef(false);
   const [canDelete, setCanDelete] = useState(false);
   const [actionError, setActionError] = useState("");
-  const ignorePollUntilRef = useRef(0);
+  /** Right after a switch, ignore reads that may still carry the old value. */
+  const ignorePollRef = useRef(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -72,24 +70,39 @@ export function AdminDesk() {
     if (!authed) {
       return;
     }
-    return subscribeKeyMoment((active) => {
-      if (Date.now() < ignorePollUntilRef.current) {
-        return;
-      }
-      setKeyMomentOn(active);
-    });
+    const stops = (["wish_wall", "wish_burst", "key_moment"] as const).map((flag: EventFlag) =>
+      subscribeKeyMoment((active) => {
+        if (stageInflightRef.current || ignorePollRef.current) {
+          return;
+        }
+        setFlags((prev) => (prev[flag] === active ? prev : { ...prev, [flag]: active }));
+      }, flag),
+    );
+    return () => stops.forEach((stop) => stop());
   }, [authed]);
 
+  // Live wish list, so the energy gauge matches the LED.
   useEffect(() => {
     if (!authed) {
       return;
     }
-    return subscribeKeyMoment((active) => {
-      if (Date.now() < ignoreStagePollUntilRef.current) {
-        return;
-      }
-      setWishWallOn(active);
-    }, "wish_wall");
+    return subscribeSignatures(
+      (row) => setRows((prev) => (prev.some((r) => r.id === row.id) ? prev : [...prev, row])),
+      (id) => setRows((prev) => prev.filter((r) => r.id !== id)),
+      {
+        onReconnect: () => {
+          void listSignatures()
+            .then((next) =>
+              setRows((prev) =>
+                prev.length === next.length && prev.every((r, i) => r.id === next[i].id) ? prev : next,
+              ),
+            )
+            .catch(() => {
+              // Keep the current list; the next event or reconnect retries.
+            });
+        },
+      },
+    );
   }, [authed]);
 
   useEffect(() => {
@@ -148,38 +161,26 @@ export function AdminDesk() {
     }
   }
 
-  async function applyKeyMoment(next: boolean) {
-    if (!canSubmitKeyMoment(keyMomentBusy) || keyMomentInflightRef.current) {
+  async function goToStep(to: LedStep) {
+    if (stageInflightRef.current) {
       return;
     }
-    keyMomentInflightRef.current = true;
-    setKeyMomentBusy(true);
-    setActionError("");
-    try {
-      await setKeyMoment(next);
-      setKeyMomentOn(next);
-      ignorePollUntilRef.current = Date.now() + 4000;
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : event.adminActionError);
-    } finally {
-      keyMomentInflightRef.current = false;
-      setKeyMomentBusy(false);
-    }
-  }
-
-  async function applyStage(next: boolean) {
-    if (stageBusy) {
-      return;
-    }
+    stageInflightRef.current = true;
     setStageBusy(true);
     setActionError("");
     try {
-      await setKeyMoment(next, "wish_wall");
-      setWishWallOn(next);
-      ignoreStagePollUntilRef.current = Date.now() + 4000;
+      for (const [flag, active] of flagChanges(flags, to)) {
+        await setKeyMoment(active, flag);
+        setFlags((prev) => ({ ...prev, [flag]: active }));
+      }
+      window.clearTimeout(ignorePollRef.current);
+      ignorePollRef.current = window.setTimeout(() => {
+        ignorePollRef.current = 0;
+      }, 2500);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : event.adminActionError);
     } finally {
+      stageInflightRef.current = false;
       setStageBusy(false);
     }
   }
@@ -248,6 +249,10 @@ export function AdminDesk() {
     );
   }
 
+  const step = stepFromFlags(flags);
+  const upNext = nextStep(step);
+  const energy = energyLevel(absorbedCount(rows.length));
+
   return (
     <FestiveBackdrop className="min-h-dvh">
       <main className="mx-auto min-h-dvh w-full max-w-3xl px-5 py-8">
@@ -303,48 +308,67 @@ export function AdminDesk() {
           </p>
         ) : null}
 
-        <section className="festive-frame mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/35 bg-white/5 px-4 py-4">
-          <div>
-            <p className="text-xs font-medium tracking-[0.22em] text-gold uppercase">
-              {event.adminStageTitle}
-            </p>
-            <p className="mt-1 text-sm text-cream/70">
-              {wishWall ? event.adminStageWishes : event.adminStageQr}
-            </p>
+        <section className="festive-frame mt-6 rounded-2xl border border-gold/35 bg-white/5 px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium tracking-[0.22em] text-gold uppercase">
+                {event.adminStageTitle}
+              </p>
+              <p className="mt-1 text-sm text-cream/70" data-led-step={step}>
+                {event.adminStageNow}: {event.adminSteps[step].name}
+              </p>
+            </div>
+            {upNext ? (
+              <button
+                type="button"
+                data-led-next={upNext}
+                onClick={() => setConfirm(upNext)}
+                disabled={stageBusy}
+                className="h-11 rounded-full bg-gold px-5 text-sm font-semibold text-[#1a1408] disabled:opacity-40"
+              >
+                {event.adminSteps[upNext].action}
+              </button>
+            ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => setConfirm(wishWall ? "stage-qr" : "stage-wishes")}
-            disabled={stageBusy}
-            className="h-11 rounded-full bg-gold px-5 text-sm font-semibold text-[#1a1408] disabled:opacity-40"
-          >
-            {wishWall ? event.adminStageToQr : event.adminStageToWishes}
-          </button>
-        </section>
 
-        <section className="festive-frame mt-3 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-4">
-          <div>
-            <p className="text-xs font-medium tracking-[0.22em] text-gold uppercase">
-              {event.adminKeyMomentTitle}
-            </p>
-            <p className="mt-1 text-sm text-cream/70">
-              {keyMoment ? event.adminKeyMomentOn : event.adminKeyMomentOff}
-            </p>
+          <ol className="mt-4 grid gap-2 sm:grid-cols-4">
+            {LED_STEPS.map((id, i) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  data-led-goto={id}
+                  aria-current={id === step ? "step" : undefined}
+                  onClick={() => setConfirm(id)}
+                  disabled={stageBusy || id === step}
+                  className={`flex h-full w-full flex-col rounded-xl border px-3 py-3 text-left ${
+                    id === step
+                      ? "border-gold bg-gold/20"
+                      : "border-white/15 bg-black/10 hover:border-gold/50"
+                  }`}
+                >
+                  <span className="text-sm font-semibold text-[#f4e4b0]">
+                    {i + 1}. {event.adminSteps[id].name}
+                  </span>
+                  <span className="mt-1 text-xs text-cream/70">{event.adminSteps[id].hint}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-4">
+            <div className="flex justify-between text-sm text-cream/70">
+              <span>{event.adminEnergy}</span>
+              <span data-energy-percent className="tabular-nums">
+                {Math.floor(energy * 100)}% ({rows.length}/{LED_MAX_VISIBLE + ENERGY_FULL_WISHES})
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/40">
+              <div className="h-full rounded-full bg-gold" style={{ width: `${energy * 100}%` }} />
+            </div>
+            {energy >= 1 && step === "energy" ? (
+              <p className="mt-2 text-sm text-gold">{event.adminEnergyFull}</p>
+            ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!canSubmitKeyMoment(keyMomentBusy)) {
-                return;
-              }
-              const prompt = keyMomentPrompt(keyMoment);
-              setConfirm(prompt === "deactivate" ? "key-off" : "key");
-            }}
-            disabled={keyMomentBusy}
-            className="h-11 rounded-full bg-cream px-5 text-sm font-semibold text-[#1a1408] disabled:opacity-40"
-          >
-            {keyMoment ? event.adminKeyMomentDeactivate : event.adminKeyMomentActivate}
-          </button>
         </section>
 
         <div className="mt-5 flex flex-wrap gap-2 text-sm">
@@ -417,63 +441,22 @@ export function AdminDesk() {
         )}
       </main>
 
-      <ConfirmDialog
-        open={confirm === "key"}
-        title={event.adminKeyMomentTitle}
-        body={event.adminKeyMomentConfirm}
-        confirmLabel={event.adminConfirm}
-        cancelLabel={event.adminCancel}
-        initialFocus={confirmDialogInitialFocus("activate")}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          if (!canSubmitKeyMoment(keyMomentBusy)) {
-            return;
-          }
-          setConfirm(null);
-          void applyKeyMoment(nextKeyMomentState("activate"));
-        }}
-      />
-      <ConfirmDialog
-        open={confirm === "key-off"}
-        title={event.adminKeyMomentTitle}
-        body={event.adminKeyMomentOffConfirm}
-        confirmLabel={event.adminConfirm}
-        cancelLabel={event.adminCancel}
-        initialFocus={confirmDialogInitialFocus("deactivate")}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          if (!canSubmitKeyMoment(keyMomentBusy)) {
-            return;
-          }
-          setConfirm(null);
-          void applyKeyMoment(nextKeyMomentState("deactivate"));
-        }}
-      />
-      <ConfirmDialog
-        open={confirm === "stage-wishes"}
-        title={event.adminStageTitle}
-        body={event.adminStageToWishesConfirm}
-        confirmLabel={event.adminConfirm}
-        cancelLabel={event.adminCancel}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          setConfirm(null);
-          void applyStage(true);
-        }}
-      />
-      <ConfirmDialog
-        open={confirm === "stage-qr"}
-        title={event.adminStageTitle}
-        body={event.adminStageToQrConfirm}
-        confirmLabel={event.adminConfirm}
-        cancelLabel={event.adminCancel}
-        initialFocus="cancel"
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          setConfirm(null);
-          void applyStage(false);
-        }}
-      />
+      {LED_STEPS.map((id) => (
+        <ConfirmDialog
+          key={id}
+          open={confirm === id}
+          title={event.adminStageTitle}
+          body={event.adminSteps[id].confirm}
+          confirmLabel={event.adminConfirm}
+          cancelLabel={event.adminCancel}
+          initialFocus={id === upNext ? undefined : "cancel"}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null);
+            void goToStep(id);
+          }}
+        />
+      ))}
       <ConfirmDialog
         open={confirm === "clear"}
         title={event.adminClear}

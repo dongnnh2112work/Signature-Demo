@@ -60,7 +60,8 @@ function charEm(ch: string, upper: boolean) {
   if (/[.,;:!'"’”()]/.test(ch)) return 0.34;
   if (/[0-9]/.test(ch)) return 0.66;
   const c = upper ? ch.toUpperCase() : ch;
-  if (/[MWĐƠƯ]/.test(c) || /[mw]/.test(c)) return 0.95;
+  if (/[MW]/.test(c)) return 1.15;
+  if (/[ĐƠƯ]/.test(c) || /[mw]/.test(c)) return 0.95;
   if (/[Iil1j|]/.test(c)) return 0.36;
   if (c !== c.toLowerCase()) return 0.78;
   return 0.62;
@@ -131,4 +132,53 @@ export function wishTier(content: LedWishText): number {
 /** The next tier up (used when the rendered text still overflows). */
 export function nextTier(tier: number): number {
   return PILL_TIERS.find((t) => t > tier + 1e-6) ?? tier;
+}
+
+/**
+ * Compact chip for the unleashed frame when there are too many wishes for the
+ * full pill art: same red and gold, but the words fill most of it, so they
+ * stay readable. Sizes are in units where body text is CHIP_FONT high.
+ */
+export const CHIP_FONT = 20;
+export const CHIP_TITLE_FONT = 25;
+export const CHIP_SUB_FONT = 15;
+export const CHIP_PAD_X = 22;
+export const CHIP_PAD_Y = 11;
+/** Width : height a chip aims for. */
+const CHIP_ASPECT = 3.3;
+
+/** Narrowest box that wraps `text` to at most `lines` lines. */
+function widthForLines(text: string, font: number, lines: number, upper: boolean) {
+  let width = font * 4;
+  while (countLines(text, font, width, upper) > lines) width += font * 0.5;
+  return width;
+}
+
+export function chipSize(content: LedWishText): { w: number; h: number } {
+  let best = { w: 0, h: 0 };
+  let bestOff = Infinity;
+  for (let lines = 1; lines <= 4; lines += 1) {
+    let textW: number;
+    let textH: number;
+    if (content.mode === "body") {
+      textW = widthForLines(content.text, CHIP_FONT, lines, false);
+      textH = lines * CHIP_FONT * BODY_LINE;
+    } else {
+      textW = widthForLines(content.title || "…", CHIP_TITLE_FONT, lines, true);
+      textH = lines * CHIP_TITLE_FONT * TITLE_LINE + CHIP_TITLE_FONT * TITLE_PAD_EM;
+      if (content.subtitle) {
+        textW = Math.max(textW, widthForLines(content.subtitle, CHIP_SUB_FONT, lines, true));
+        textH +=
+          countLines(content.subtitle, CHIP_SUB_FONT, textW, true) * CHIP_SUB_FONT * SUB_LINE +
+          CHIP_SUB_FONT * SUB_GAP_EM;
+      }
+    }
+    const size = { w: textW * 1.12 + 2 * CHIP_PAD_X, h: textH + 2 * CHIP_PAD_Y };
+    const off = Math.abs(Math.log(size.w / size.h / CHIP_ASPECT));
+    if (off < bestOff) {
+      best = size;
+      bestOff = off;
+    }
+  }
+  return best;
 }

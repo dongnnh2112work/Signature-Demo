@@ -2,10 +2,13 @@
  * Boolean switches the admin desk flips for the LED wall. Each one is a row
  * in `event_state` (id = flag, active = on/off), so no schema change is needed.
  *
- * - key_moment: wishes fly into the star, flash, then the reward frame.
- * - wish_wall:  false = star shows the guest QR code; true = wishes on the wall.
+ * - wish_wall:  false = star shows the guest QR code; true = wishes charge the star.
+ * - wish_burst: true = the star flares and every wish is out on the wall.
+ * - key_moment: wishes gather into the star, flash, then the reward frame.
+ *
+ * lib/led/show.ts turns these into the four steps the admin sees.
  */
-export const EVENT_FLAGS = ["key_moment", "wish_wall"] as const;
+export const EVENT_FLAGS = ["key_moment", "wish_wall", "wish_burst"] as const;
 
 export type EventFlag = (typeof EVENT_FLAGS)[number];
 

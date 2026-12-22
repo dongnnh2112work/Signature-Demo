@@ -64,19 +64,15 @@ export function pillSide(id: string): "left" | "right" {
   return h % 2 === 0 ? "left" : "right";
 }
 
-/** A new guest wish pops out of the star, glows, then settles into its slot. */
+/** A guest's new wish pops up big and glowing, then settles to its size. */
 export const SPOTLIGHT_MS = 3600;
-/** At most this many wishes spotlight at once; extra arrivals just fade in. */
+/** At most this many wishes spotlight at once; extra arrivals pop up plainly. */
 export const SPOTLIGHT_MAX = 3;
 /** Star swap + burst when the admin switches QR ↔ wishes. */
 export const STAGE_BURST_MS = 1100;
-/** Wishes burst out of the star after the swap, nearest first. */
-export const REVEAL_BASE_MS = 420;
-export const REVEAL_SPREAD_MS = 700;
-export const REVEAL_MS = REVEAL_BASE_MS + REVEAL_SPREAD_MS + 900;
 
-/** Reveal delay for a pill whose centre is `distance` px from the star. */
-export function revealDelay(distance: number) {
+/** 0 at the star, 1 at the far corner: used to stagger wishes by distance. */
+export function starDistance(cx: number, cy: number) {
   const max = Math.hypot(STAGE_WIDTH / 2, STAGE_HEIGHT / 2);
-  return Math.round(REVEAL_BASE_MS + Math.min(1, distance / max) * REVEAL_SPREAD_MS);
+  return Math.min(1, Math.hypot(cx - STAR_CENTER.cx, cy - STAR_CENTER.cy) / max);
 }

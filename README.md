@@ -69,17 +69,18 @@ Wall nhận Key Moment realtime (Supabase Realtime khi có `NEXT_PUBLIC_SUPABASE
 
 ## Màn LED (3584×896)
 
-`/wall` dựng theo 3 frame PSD của designer, ảnh xuất sẵn trong `public/led/`, toạ độ trong [`lib/led/stage.ts`](lib/led/stage.ts). Khung cố định 3584×896 px: màn LED đúng độ phân giải thì hiển thị 1:1, màn nhỏ hơn thì thu nhỏ giữ tỉ lệ 4:1.
+`/wall` dựng theo PSD của designer, ảnh xuất sẵn trong `public/led/`, toạ độ trong [`lib/led/stage.ts`](lib/led/stage.ts). Khung cố định 3584×896 px: màn LED đúng độ phân giải thì hiển thị 1:1, màn nhỏ hơn thì thu nhỏ giữ tỉ lệ 4:1.
 
-1. **Mã QR** — ngôi sao xanh chứa QR trỏ tới `/sign` (theo `NEXT_PUBLIC_APP_URL`). Đây là màn mặc định.
-2. **Lời chúc** — admin bấm **Chuyển sang lời chúc** ở mục *Màn LED*. Sao QR thu nhỏ, chớp sáng, sao chữ S hiện ra, rồi lời chúc bung ra từ ngôi sao. Màn hiện tối đa 18 viên cỡ lớn ([`lib/led/rotation.ts`](lib/led/rotation.ts)): 8 lời chúc mới nhất luôn hiện, các chỗ còn lại cứ 6 giây đổi 3 lời chúc cũ theo vòng, viên đang hiện giữ nguyên vị trí. Lời chúc khách vừa gửi bay ra từ ngôi sao, to và sáng trong khoảng 3,6 giây rồi về chỗ.
+Admin đi qua 4 bước ở mục *Màn LED* ([`lib/led/show.ts`](lib/led/show.ts)), bước nào cũng quay lại được:
 
-   Nền không đứng yên ở cả màn QR lẫn màn lời chúc ([`components/LedAmbient.tsx`](components/LedAmbient.tsx)): chùm đèn trên cao lắc nhẹ, dòng sáng chạy dọc vệt vàng từ hai cánh vào ngôi sao, bụi vàng bay lên từ dải lụa và bục, sao nhỏ lấp lánh, quầng sáng sau ngôi sao thở chậm, ánh lóe lướt qua ngôi sao. Chỉ dùng transform/opacity (60 fps), không đè lên mã QR, tắt khi máy bật giảm chuyển động.
+1. **Mã QR** (mặc định) — ngôi sao xanh chứa QR trỏ tới `/sign` (theo `NEXT_PUBLIC_APP_URL`).
+2. **Nạp năng lượng** — ngôi sao chữ S chỉ là viền mờ. Lời chúc popup tại chỗ, tối đa 20 lời ([`lib/led/slots.ts`](lib/led/slots.ts)). Từ lời thứ 21, lời cũ nhất bay vào ngôi sao và lời mới hiện đúng chỗ đó. Mỗi lời bay vào làm ngôi sao đầy màu thêm từ dưới lên; đầy khi có `ENERGY_FULL_WISHES` = 50 lời đã bay vào, tức 70 lời tất cả ([`lib/led/energy.ts`](lib/led/energy.ts), chỉnh theo số khách). Khách gửi dồn dập thì lời chúc lên theo từng nhịp 0,9 giây. Lời chúc gửi lúc còn ở màn QR được phát lại từ đầu khi chuyển sang bước này.
+3. **Bung lời chúc** — ngôi sao nạp đầy, rung, loé sáng rồi bung ra **tất cả** lời chúc. Vị trí do [`lib/led/scatter.ts`](lib/led/scatter.ts) tính: các khung tự đẩy nhau ra đến khi vừa kín màn, không theo hàng cột, cùng một cỡ chữ. Trên 24 lời thì dùng khung gọn để chữ to hơn. Càng nhiều lời chúc thì chữ càng nhỏ (trên LED 3584 px: 45 lời ≈ 23 px, 120 lời ≈ 15 px, 300 lời ≈ 9 px).
+4. **+100 S-REWARD** — mọi lời chúc xoáy vào ngôi sao, chớp sáng, hiện **+100 S-REWARD** và giữ đến khi admin chuyển bước.
 
-   Lời chúc luôn hiện **đủ nội dung**, không cắt "…" ([`lib/led/wishText.ts`](lib/led/wishText.ts)). Cỡ chữ cố định cho cả màn; lời chúc càng dài thì viên càng lớn (1× → 2,2×), chữ vẫn giữ nguyên cỡ. Lời chúc ngắn (≤ 4 chữ) hoặc có dấu " - " giữ kiểu PSD: tiêu đề vàng in hoa + dòng phụ trắng. Câu dài hiện nguyên câu bằng một kiểu chữ, không bị cắt đôi.
-3. **Key Moment** — lời chúc bay vào ngôi sao, chớp sáng, hiện **+100 S-REWARD** và giữ đến khi admin tắt. Không còn chiếu `key-visual.mp4`.
+Lời chúc luôn hiện **đủ nội dung**, không cắt "…" ([`lib/led/wishText.ts`](lib/led/wishText.ts)); lời dài thì khung lớn hơn, chữ giữ nguyên cỡ. Nền có chuyển động nhẹ ([`components/LedAmbient.tsx`](components/LedAmbient.tsx)). Mọi hiệu ứng chỉ dùng transform/opacity và tắt khi máy bật giảm chuyển động.
 
-Trạng thái QR/lời chúc nằm ở dòng `wish_wall` của bảng `event_state` (cùng bảng với Key Moment, không đổi schema). Chạy [`006_wish_wall_stage.sql`](supabase/migrations/006_wish_wall_stage.sql) để tạo sẵn dòng này. Sau migration 004 thì nút chuyển màn cần `SUPABASE_SERVICE_ROLE_KEY`, giống nút Key Moment.
+Trạng thái nằm ở ba dòng `wish_wall`, `wish_burst`, `key_moment` của bảng `event_state`, không đổi schema. Chạy [`006_wish_wall_stage.sql`](supabase/migrations/006_wish_wall_stage.sql) và [`007_wish_burst.sql`](supabase/migrations/007_wish_burst.sql) để tạo sẵn dòng. Sau migration 004 thì các nút chuyển bước cần `SUPABASE_SERVICE_ROLE_KEY`.
 
 Tiêu đề lời chúc tạm dùng **Montserrat** thay cho font "1FTV HF Gesco" trong PSD. Khi có file font: thêm `@font-face` vào `app/globals.css` và đặt tên font đó đầu tiên trong `--font-wish-title`.
 

@@ -13,9 +13,8 @@ import {
   WISH_EXCLUSIONS,
   fitStage,
   pillSide,
-  revealDelay,
-  REVEAL_BASE_MS,
-  REVEAL_SPREAD_MS,
+  STAR_CENTER,
+  starDistance,
 } from "./stage.ts";
 
 describe("LED stage", () => {
@@ -51,9 +50,9 @@ describe("LED stage", () => {
     assert.equal(pillSide("abc"), pillSide("abc"));
   });
 
-  it("reveals pills nearest the star first", () => {
-    assert.equal(revealDelay(0), REVEAL_BASE_MS);
-    assert.ok(revealDelay(400) < revealDelay(1400));
-    assert.equal(revealDelay(1e6), REVEAL_BASE_MS + REVEAL_SPREAD_MS);
+  it("measures distance from the star, 0 to 1", () => {
+    assert.equal(starDistance(STAR_CENTER.cx, STAR_CENTER.cy), 0);
+    assert.ok(starDistance(1200, 400) < starDistance(200, 400));
+    assert.ok(starDistance(0, 896) <= 1);
   });
 });
